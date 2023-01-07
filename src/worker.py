@@ -52,7 +52,7 @@ class ResourceInfo(BaseModel):
 
 class MinimalPredictionJob(BaseModel):
     id: str
-    prediction_model: ModelInfo
+    prediction_model_id: str
 
 
 class ResourceBatch(BaseModel):
@@ -274,7 +274,7 @@ def run_batch_prediction(batch_id: str):
         batch = client.fetch_batch_data(batch_id)
 
         log.info("Fetching prediction model info")
-        model_info = client.fetch_model_info(batch.job.prediction_model.id)
+        model_info = client.fetch_model_info(batch.job.prediction_model_id)
 
         log.info("Preparing predictor")
         predictor = prediction_model_manager.get_predictor(client, model_info)
