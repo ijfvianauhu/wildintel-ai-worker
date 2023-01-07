@@ -1,0 +1,12 @@
+version: '3.2'
+
+x-volumes:
+  &dev-overrides
+  volumes:
+    - "$CODE_DIR/:/code"
+  environment:
+    DEV_MODE: $DEV_MODE
+
+services:
+  worker-ai:
+    <<: *dev-overrides

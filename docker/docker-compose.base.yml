@@ -1,0 +1,28 @@
+version: '3.2'
+
+x-logging:
+  &default-logging
+  driver: "json-file"
+  options:
+    max-size: "20m"
+
+x-env:
+  &common-env
+  TRAPPERAI_USERNAME: $TRAPPERAI_USERNAME
+  TRAPPERAI_PASSWORD: $TRAPPERAI_PASSWORD
+  TRAPPERAI_RABBIT_URL: $TRAPPERAI_RABBIT_URL
+  TRAPPERAI_URL: $TRAPPERAI_URL
+  DEBUG_COLORS: "true"
+  TERM: xterm-256color
+  COLORTERM: truecolor
+
+services:
+  worker-ai:
+      image: "${IMAGE_NAME}:${IMAGE_TAG_WORKER}"
+      logging: *default-logging
+      environment:
+        <<: *common-env
+        QUEUE_NAME: $QUEUE_NAME
+      command: "./bin/worker.sh"
+      tty: true
+      user: "1000:1000"
