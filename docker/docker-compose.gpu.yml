@@ -1,0 +1,13 @@
+version: '3.2'
+
+services:
+  worker-ai:
+    environment:
+      TF_FORCE_GPU_ALLOW_GROWTH: "true"
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [ gpu ]

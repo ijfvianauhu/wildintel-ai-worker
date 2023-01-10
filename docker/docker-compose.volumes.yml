@@ -1,0 +1,7 @@
+volumes:
+  trapperai_runtimes_model_cache:
+    driver: local
+    driver_opts:
+      type: 'none'
+      o: 'bind'
+      device: '$VOLUMES_DIR/trapperai_runtimes_model_cache'

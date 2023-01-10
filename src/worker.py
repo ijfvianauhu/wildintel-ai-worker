@@ -70,12 +70,13 @@ class Predictions(BaseModel):
 
 
 class ResourceProcessingResult(BaseModel):
+    id: str
     errors: Optional[List[str]]
     predictions: Optional[Predictions]
 
 
-class BatchProcessingResults(BaseModel):
-    results: Dict[str, ResourceProcessingResult] = dict()
+class ResourceProcessingResultList(BaseModel):
+    __root__: List[ResourceProcessingResult]
 
 
 # Those values must match exactly values specified in TrapperAI
@@ -189,10 +190,13 @@ class TrapperAIClient:
             f"/api/prediction_models/{model_id}/model_file/", is_json=False
         )
 
-    def save_batch_results(self, batch_id: str, results: BatchProcessingResults):
+    def save_batch_results(
+        self, batch_id: str, results: List[ResourceProcessingResult]
+    ):
         logger.info("save_batch_results", results=results)
         return self._post(
-            f"/api/resource_batches/{batch_id}/save_results/", data=results.dict()
+            f"/api/resource_batches/{batch_id}/save_results/",
+            data=ResourceProcessingResultList(__root__=results).dict()["__root__"],
         )
 
     def update_batch_processing_stage(self, batch_id: str, new_stage: ProcessingStage):
@@ -279,7 +283,7 @@ def run_batch_prediction(batch_id: str):
         log.info("Preparing predictor")
         predictor = prediction_model_manager.get_predictor(client, model_info)
 
-        results = BatchProcessingResults()
+        results = []
 
         for i, resource in enumerate(batch.resources):
             log.info(
@@ -293,8 +297,10 @@ def run_batch_prediction(batch_id: str):
             bboxes = predictor.predict(image)
             print(bboxes)
 
-            result = ResourceProcessingResult(predictions=Predictions.parse_obj(bboxes))
-            results.results[resource.id] = result
+            result = ResourceProcessingResult(
+                id=resource.id, predictions=Predictions.parse_obj(bboxes)
+            )
+            results.append(result)
 
             log.info(
                 "Prediction for resource finished",

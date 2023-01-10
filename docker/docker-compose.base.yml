@@ -26,3 +26,8 @@ services:
       command: "./bin/worker.sh"
       tty: true
       user: "1000:1000"
+      volumes:
+        - trapperai_runtimes_model_cache:/model_cache
+
+volumes:
+  trapperai_runtimes_model_cache:
