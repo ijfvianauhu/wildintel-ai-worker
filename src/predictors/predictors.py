@@ -69,32 +69,6 @@ class Yolov5Predictor(AIPredictor):
         return {"bboxes": boxes, "scores": scores, "classes": classes}
 
 
-class MegaDetectorPredictor(AIPredictor):
-    BATCH_SIZE = 4
-
-    def __init__(
-        self, checkpoint_path: str, use_cpu: bool = True, batch_size: bool = BATCH_SIZE
-    ):
-        if checkpoint_path.endswith(".pb"):
-            log.info(f"[DEBUG] MegaDetectorV4Predictor")
-
-            self.predictor = MegaDetectorV4Predictor(
-                checkpoint_path=checkpoint_path, use_cpu=use_cpu, batch_size=batch_size
-            )
-        elif checkpoint_path.endswith(".pt"):
-            log.info(f"[DEBUG] MegaDetectorV5Predictor")
-
-            self.predictor = MegaDetectorV5Predictor(
-                checkpoint_path=checkpoint_path, use_cpu=use_cpu
-            )
-
-    def predict(self, image_matrix: np.array) -> dict:
-        return self.predictor.predict(image_matrix)
-
-    def get_probability_threshold(self):
-        return self.predictor.probability_threshold
-
-
 class MegaDetectorV5Predictor(AIPredictor):
     MODEL_FILE_EXTENSION = ".pt"
     STRIDE = 64
