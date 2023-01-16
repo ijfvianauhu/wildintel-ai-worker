@@ -1,15 +1,15 @@
 import enum
 import hashlib
-import logging
 import os
 from pathlib import Path
-from typing import Dict, List, Optional
+from typing import Dict, Generic, List, Optional, TypeVar
 import cv2
 import numpy as np
 from pydantic import BaseModel
+from pydantic.generics import GenericModel
 
 import structlog
-from celery import Celery
+from celery import Celery, Task
 from celery import signals
 
 import requests
@@ -45,9 +45,50 @@ class ModelInfo(BaseModel):
     model_config: dict
 
 
+# Those values must match exactly values specified in TrapperAI
+class ProcessingStage(enum.Enum):
+    CREATED = 100
+    RESOURCE_DOWNLOADING = 200
+    RESOURCE_DOWNLOADING_FINISHED = 250
+    PREDICTION = 300
+    FINISHED = 400
+
+
+class ProcesingStatus(enum.Enum):
+    CREATED = 100
+    IN_PROGRESS = 200
+    SUCCEEDED = 300
+    FAILED = 400
+    CANCELED = 500
+
+
+class ResourceProcessingStage(enum.Enum):
+    INITIAL = 0
+    IMAGE_CRAWLING = 100
+    IMAGE_PREPROCESSING = 200
+    MODEL_PREDICTION = 300
+    FINISHED = 400
+
+
+class ResourceProcessingStatus(enum.Enum):
+    INITIAL = 0
+    IN_PROGRESS = 100
+    FINISHED = 200
+    FAILED = 300
+
+
+StatusT = TypeVar("StatusT")
+
+
+class StatusDto(GenericModel, Generic[StatusT]):
+    label: str
+    value: StatusT
+
+
 class ResourceInfo(BaseModel):
     id: str
-    status: str
+    status: StatusDto[ResourceProcessingStatus]
+    stage: StatusDto[ResourceProcessingStage]
 
 
 class MinimalPredictionJob(BaseModel):
@@ -58,8 +99,8 @@ class MinimalPredictionJob(BaseModel):
 class ResourceBatch(BaseModel):
     id: str
     resources: List[ResourceInfo]
-    processing_stage: str
-    processing_status: str
+    processing_stage: StatusDto[ProcessingStage]
+    processing_status: StatusDto[ProcesingStatus]
     job: MinimalPredictionJob
 
 
@@ -79,25 +120,16 @@ class ResourceProcessingResultList(BaseModel):
     __root__: List[ResourceProcessingResult]
 
 
-# Those values must match exactly values specified in TrapperAI
-class ProcessingStage(enum.Enum):
-    CREATED = 100
-    RESOURCE_DOWNLOADING = 200
-    RESOURCE_DOWNLOADING_FINISHED = 250
-    PREDICTION = 300
-    FINISHED = 400
-
-
 class TrapperAIClient:
-    access_token: Optional[str]
-    refresh_token: Optional[str]
+    _access_token: Optional[str]
+    _refresh_token: Optional[str]
 
     def __init__(self) -> None:
         self.trapperai_url = os.environ["TRAPPERAI_URL"]
         self.trapperai_username = os.environ["TRAPPERAI_USERNAME"]
         self.trapperai_password = os.environ["TRAPPERAI_PASSWORD"]
-        self.access_token = None
-        self.refresh_token = None
+        self._access_token = None
+        self._refresh_token = None
 
     def obtain_new_token(self):
         response = requests.post(
@@ -110,26 +142,34 @@ class TrapperAIClient:
 
         response.raise_for_status()
 
-        self.access_token = response.json()["access"]
-        self.refresh_token = response.json()["refresh"]
+        self._access_token = response.json()["access"]
+        self._refresh_token = response.json()["refresh"]
 
     def refresh_token(self):
-        response = requests.post(
-            urljoin(self.trapperai_url, "/api/token/refresh/"),
-            {
-                "refresh": self.refresh_token,
-            },
-        )
+        try:
+            response = requests.post(
+                urljoin(self.trapperai_url, "/api/token/refresh/"),
+                json={
+                    "refresh": self._refresh_token,
+                },
+            )
 
-        response.raise_for_status()
+            if response.status_code == 400:
+                logger.error("refresh token request failed", r=response.content)
 
-        self.access_token = response.json()["access"]
-        self.refresh_token = response.json()["refresh"]
+            response.raise_for_status()
+
+            logger.info("refresh", r=response.json())
+
+            self._access_token = response.json()["access"]
+            # self._refresh_token = response.json()["refresh"]
+        except requests.RequestException:
+            self.obtain_new_token()
 
     def _get(self, endpoint: str, is_json=True):
         response = requests.get(
             urljoin(self.trapperai_url, endpoint),
-            headers={"Authorization": f"Bearer {self.access_token}"},
+            headers={"Authorization": f"Bearer {self._access_token}"},
         )
 
         response.raise_for_status()
@@ -142,7 +182,7 @@ class TrapperAIClient:
         response = requests.post(
             urljoin(self.trapperai_url, endpoint),
             json=data,
-            headers={"Authorization": f"Bearer {self.access_token}"},
+            headers={"Authorization": f"Bearer {self._access_token}"},
         )
 
         if response.status_code == 400:
@@ -159,7 +199,7 @@ class TrapperAIClient:
         response = requests.patch(
             urljoin(self.trapperai_url, endpoint),
             json=data,
-            headers={"Authorization": f"Bearer {self.access_token}"},
+            headers={"Authorization": f"Bearer {self._access_token}"},
         )
 
         if response.status_code == 400:
@@ -202,6 +242,14 @@ class TrapperAIClient:
     def update_batch_processing_stage(self, batch_id: str, new_stage: ProcessingStage):
         self._patch(
             f"/api/resource_batches/{batch_id}/", {"processing_stage": new_stage.value}
+        )
+
+    def update_batch_processing_status(
+        self, batch_id: str, new_status: ProcesingStatus, error_msg: str = ""
+    ):
+        self._patch(
+            f"/api/resource_batches/{batch_id}/",
+            {"processing_status": new_status.value, "processing_error_msg": error_msg},
         )
 
 
@@ -261,21 +309,36 @@ class PredictionModelManager:
 prediction_model_manager = PredictionModelManager()
 
 
-@app.task(name="trapperai_runtime.run_batch_prediction")
-def run_batch_prediction(batch_id: str):
-    try:
+class RunBatchPrediction(Task):
+    name = "trapperai_runtime.run_batch_prediction"
+    acks_late = True
+    autoretry_for = (Exception,)
+    retry_backoff = 5
+    retry_jitter = True
+    max_retries = 3
+    track_started = True
+
+    def __init__(self) -> None:
+        super().__init__()
+
+        self.client = TrapperAIClient()
+
+    def run(self, batch_id: str):
         log = logger.bind(batch_id=batch_id)
 
         log.info("Started processing of resource batch")
 
-        client = TrapperAIClient()
         log.info("Obtaining auth token")
-        client.obtain_new_token()
+        client = self.client
+        client.refresh_token()
 
         client.update_batch_processing_stage(batch_id, ProcessingStage.PREDICTION)
 
         log.info("Fetching resource batch data")
         batch = client.fetch_batch_data(batch_id)
+
+        if batch.processing_status.value == ProcesingStatus.CANCELED:
+            log.info("This batch was cancelled, skipping!")
 
         log.info("Fetching prediction model info")
         model_info = client.fetch_model_info(batch.job.prediction_model_id)
@@ -292,10 +355,12 @@ def run_batch_prediction(batch_id: str):
                 batch_size=len(batch.resources),
             )
 
+            if resource.status.value != ResourceProcessingStatus.IN_PROGRESS:
+                log.warning("Invalid resource state, skipping", resource_id=resource.id)
+
             image = client.fetch_image(resource.id)
 
             bboxes = predictor.predict(image)
-            print(bboxes)
 
             result = ResourceProcessingResult(
                 id=resource.id, predictions=Predictions.parse_obj(bboxes)
@@ -314,5 +379,14 @@ def run_batch_prediction(batch_id: str):
         client.update_batch_processing_stage(batch_id, ProcessingStage.FINISHED)
 
         log.info("Batch processing finished")
-    except Exception as ex:
-        logger.exception(ex)
+
+    def on_failure(self, exc, task_id, args, kwargs, einfo):
+        logger.error("on_failure", task_id=task_id, args=args, kwargs=kwargs)
+        self.client.refresh_token()
+        batch_id = kwargs["batch_id"]
+        self.client.update_batch_processing_status(
+            batch_id, ProcesingStatus.FAILED, str(exc)
+        )
+
+
+app.register_task(RunBatchPrediction())
