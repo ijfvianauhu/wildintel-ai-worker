@@ -1,7 +1,11 @@
-FROM tensorflow/tensorflow:2.7.0-gpu
+FROM nvidia/cuda:11.1.1-runtime-ubuntu20.04 as base
 
-RUN rm /etc/apt/sources.list.d/cuda.list
-RUN rm /etc/apt/sources.list.d/nvidia-ml.list
+ARG DEBIAN_FRONTEND=noninteractive
+
+ENV PYTHONFAULTHANDLER=1 \
+    PYTHONHASHSEED=random \
+    PYTHONUNBUFFERED=1 \
+    TZ=Etc/UTC
 
 RUN apt-get update && \
     apt-get install \
@@ -11,15 +15,16 @@ RUN apt-get update && \
     libpq-dev \
     -y --no-install-recommends
 
-ENV PYTHONDONTWRITEBYTECODE 1
-ENV PYTHONUNBUFFERED 1
 RUN mkdir /code && mkdir /model_cache
 
 ADD requirements.txt /code
 WORKDIR /code
 
 RUN python3.8 -m pip install --upgrade pip --no-cache-dir
-RUN python3.8 -m pip install -r requirements.txt --no-cache-dir
+RUN python3.8 -m pip install \
+    -r requirements.txt \
+    --no-cache-dir \
+    --extra-index-url https://download.pytorch.org/whl/cu113
 
 RUN chown -R 1000:1000 /model_cache
 
