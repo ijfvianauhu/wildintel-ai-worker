@@ -2,7 +2,7 @@
 
 set -e
 
-export IMAGE_NAME=registry.gitlab.com/oscf/trapper-ai-runtimes
+export IMAGE_NAME=registry.gitlab.com/oscf/trapper-ai-worker
 
 COLOR_RED_BRIGHT='\033[1;31m'
 COLOR_GREEN_BRIGHT='\033[1;32m'
@@ -14,7 +14,7 @@ export TRAPPERAI_LOG_LEVEL=info
 export DEV_MODE=0
 export STAGING_SWITCH=""
 
-export COMPOSE_PROJECT_NAME="trapper-ai-runtimes"
+export COMPOSE_PROJECT_NAME="trapper-ai-worker"
 
 export DOCKERFILE=docker/Dockerfile
 
@@ -171,7 +171,7 @@ logs() {
 
 docker_shell() {
   print_info "Entering TrapperAI container"
-  docker-compose "${compose_files[@]}" run --rm web bash
+  docker-compose "${compose_files[@]}" run --rm worker-ai bash
 }
 
 main() {

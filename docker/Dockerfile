@@ -12,7 +12,6 @@ RUN apt-get update && \
     build-essential \
     python3.8 python3-pip python3-setuptools python3-distutils \
     ffmpeg libsm6 libxext6 \
-    libpq-dev \
     -y --no-install-recommends
 
 RUN mkdir /code && mkdir /model_cache
