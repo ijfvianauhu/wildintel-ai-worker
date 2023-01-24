@@ -20,6 +20,7 @@ build:
       --cache-from $CI_REGISTRY_IMAGE:$CI_COMMIT_SHA
       --build-arg BUILDKIT_INLINE_CACHE=1
       --tag $CI_REGISTRY_IMAGE:$CI_COMMIT_SHA
+      -f docker/Dockerfile
       .
     - docker push $CI_REGISTRY_IMAGE:$CI_COMMIT_SHA
 
