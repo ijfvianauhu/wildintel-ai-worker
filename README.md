@@ -11,7 +11,7 @@ You will need to create `.env` file containing configuration options for Trapper
 - `TRAPPERAI_USERNAME` required; username in TrapperAI for this runtime worker
 - `TRAPPERAI_PASSWORD` required; password in TrapperAI for this runtime worker
 - `TRAPPERAI_URL` URL to the main TrapperAI app
-- `TRAPPERAI_RABBIT_URL` RabbitMQ URL for TrapperAI instance. By default it will be the same host as TrapperAI main instance, and port 8072
+- `TRAPPERAI_RABBIT_URL` RabbitMQ URL for TrapperAI instance. By default it will be the same host as ./TrapperAI main instance, and port 8072
 - `BUILD_IMAGES` optional; when set to `1` all docker images will be build locally, otherwise images will be pulled from docker registry.
   By default, images are pulled from docker registry. Make sure that docker is authorized to pull images from `oscf/trapper-ai-worker` registry,
   for example by logging in using `docker login registry.gitlab.com`
