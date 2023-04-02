@@ -1,0 +1,45 @@
+# Default values for trapperai-worker.
+# This is a YAML-formatted file.
+# Declare variables to be passed into your templates.
+
+replicaCount: 1
+
+image:
+  repository: registry.gitlab.com/oscf/trapper-ai-worker
+  pullPolicy: IfNotPresent
+  # Overrides the image tag whose default is the chart appVersion.
+  tag: ""
+
+imagePullSecrets: []
+nameOverride: ""
+fullnameOverride: ""
+
+podSecurityContext:
+  {}
+  # fsGroup: 2000
+
+securityContext:
+  {}
+  # capabilities:
+  #   drop:
+  #   - ALL
+  # readOnlyRootFilesystem: true
+  # runAsNonRoot: true
+  # runAsUser: 1000
+
+resources:
+  limits:
+    cpu: 2000m
+    memory: 2048Mi
+  requests:
+    cpu: 2000m
+    memory: 2048Mi
+
+secret:
+  TRAPPERAI_USERNAME: "a"
+  TRAPPERAI_PASSWORD: "a"
+
+env:
+  TRAPPERAI_URL: ""
+  TRAPPERAI_RABBIT_URL: "a"
+  QUEUE_NAME: ""
