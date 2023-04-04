@@ -31,3 +31,4 @@ logfile
 /venv
 /certs
 /docker/certs
+/values.override.*
