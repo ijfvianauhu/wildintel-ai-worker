@@ -15,6 +15,8 @@ from celery import signals
 import requests
 
 from urllib.parse import urljoin
+
+from tenacity import retry, stop_after_attempt, wait_fixed
 from predictors.predictor_factory import AIPredictorFactory
 
 from predictors.predictors import AIPredictor
@@ -146,6 +148,9 @@ class TrapperAIClient:
         self._refresh_token = response.json()["refresh"]
 
     def refresh_token(self):
+        if not self._refresh_token:
+            self.obtain_new_token()
+            return
         try:
             response = requests.post(
                 urljoin(self.trapperai_url, "/api/token/refresh/"),
@@ -166,10 +171,12 @@ class TrapperAIClient:
         except requests.RequestException:
             self.obtain_new_token()
 
-    def _get(self, endpoint: str, is_json=True):
+    @retry(stop=stop_after_attempt(5), wait=wait_fixed(1))
+    def _get(self, endpoint: str, is_json=True, timeout: Optional[int] = None):
         response = requests.get(
             urljoin(self.trapperai_url, endpoint),
             headers={"Authorization": f"Bearer {self._access_token}"},
+            timeout=timeout,
         )
 
         response.raise_for_status()
@@ -217,7 +224,9 @@ class TrapperAIClient:
         return ResourceBatch.parse_obj(data)
 
     def fetch_image(self, resource_id: str):
-        data = self._get(f"/api/resources/{resource_id}/image/", is_json=False)
+        data = self._get(
+            f"/api/resources/{resource_id}/image/", is_json=False, timeout=30
+        )
 
         return cv2.imdecode(np.fromstring(data, np.uint8), cv2.IMREAD_COLOR)
 
@@ -227,7 +236,7 @@ class TrapperAIClient:
 
     def fetch_model_file(self, model_id: str):
         return self._get(
-            f"/api/prediction_models/{model_id}/model_file/", is_json=False
+            f"/api/prediction_models/{model_id}/model_file/", is_json=False, timeout=600
         )
 
     def save_batch_results(
