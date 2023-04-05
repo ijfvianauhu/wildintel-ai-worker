@@ -18,6 +18,9 @@ export COMPOSE_PROJECT_NAME="trapper-ai-worker"
 
 export DOCKERFILE=docker/Dockerfile
 
+# Default Celery worker concurrency
+export CONCURRENCY=1
+
 CODE_DIR=$(pwd)
 
 ACTIVE_BRANCH=master
