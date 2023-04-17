@@ -23,7 +23,7 @@ export CONCURRENCY=1
 
 CODE_DIR=$(pwd)
 
-ACTIVE_BRANCH=master
+ACTIVE_BRANCH=main
 
 # Global variables
 fragments=()
@@ -63,7 +63,7 @@ build_images() {
 
 pull_images() {
   docker pull "${IMAGE_NAME}:${IMAGE_TAG_WORKER}"
-  docker-compose "${compose_files[@]}" pull
+  docker compose "${compose_files[@]}" pull
 }
 
 export_image_tags() {
@@ -156,25 +156,25 @@ prepare_config() {
 
 start() {
   print_info "Compose files: ${compose_files[*]}"
-  docker-compose "${compose_files[@]}" up --remove-orphans
+  docker compose "${compose_files[@]}" up --remove-orphans
 }
 
 start_detached() {
   print_info "Compose files: ${compose_files[*]}"
-  docker-compose "${compose_files[@]}" up -d --remove-orphans
+  docker compose "${compose_files[@]}" up -d --remove-orphans
 }
 
 stop() {
-  docker-compose "${compose_files[@]}" down --remove-orphans
+  docker compose "${compose_files[@]}" down --remove-orphans
 }
 
 logs() {
-  docker-compose "${compose_files[@]}" logs -f
+  docker compose "${compose_files[@]}" logs -f
 }
 
 docker_shell() {
   print_info "Entering TrapperAI container"
-  docker-compose "${compose_files[@]}" run --rm worker-ai bash
+  docker compose "${compose_files[@]}" run --rm worker-ai bash
 }
 
 main() {
