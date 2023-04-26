@@ -11,9 +11,17 @@ class AIPredictorFactory:
         self, predictor_class: str, model_file_path: Path, model_config: dict
     ):
         if predictor_class == "MegaDetectorV5Predictor":
-            return MegaDetectorV5Predictor(model_file_path, use_cpu=False)
+            return MegaDetectorV5Predictor(
+                model_file_path,
+                use_cpu=False,
+                probability_threshold=model_config.get("probability_threshold", 0.1),
+            )
         elif predictor_class == "MegaDetectorV4Predictor":
-            return MegaDetectorV4Predictor(model_file_path, use_cpu=False)
+            return MegaDetectorV4Predictor(
+                model_file_path,
+                use_cpu=False,
+                probability_threshold=model_config.get("probability_threshold", 0.1),
+            )
         elif predictor_class == "Yolov5Predictor":
             return Yolov5Predictor(
                 model_file_path,
