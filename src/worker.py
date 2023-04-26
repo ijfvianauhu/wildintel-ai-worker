@@ -333,6 +333,7 @@ class PredictionModelManager:
 
         self.loaded_models[model_info.id] = predictor
         self.loaded_models_config[model_info.id] = model_info.model_config
+        self.loaded_models_file_hash[model_info.id] = model_info.model_file_hash
 
         return predictor
 
