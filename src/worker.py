@@ -1,5 +1,6 @@
 import enum
 import hashlib
+import json
 import os
 from pathlib import Path
 from typing import Dict, Generic, List, Optional, TypeVar
@@ -264,9 +265,13 @@ class TrapperAIClient:
 
 class PredictionModelManager:
     loaded_models: Dict[str, AIPredictor]
+    loaded_models_config: Dict[str, dict]
+    loaded_models_file_hash: Dict[str, str]
 
     def __init__(self) -> None:
         self.loaded_models = dict()
+        self.loaded_models_config = dict()
+        self.loaded_models_file_hash = dict()
         self.model_cache_dir = Path("/model_cache")
         self.model_cache_dir.mkdir(exist_ok=True)
         self.factory = AIPredictorFactory()
@@ -284,8 +289,24 @@ class PredictionModelManager:
 
     def get_predictor(self, client: TrapperAIClient, model_info: ModelInfo):
         if model_info.id in self.loaded_models:
-            logger.info("Predictor already loaded", model_info=model_info)
-            return self.loaded_models[model_info.id]
+            if json.dumps(model_info.model_config, sort_keys=True) != json.dumps(
+                self.loaded_models_config[model_info.id], sort_keys=True
+            ):
+                logger.info(
+                    "Predictor already loaded, but with different config",
+                    model_info=model_info,
+                )
+            elif (
+                model_info.model_file_hash
+                != self.loaded_models_file_hash[model_info.id]
+            ):
+                logger.info(
+                    "Predictor already loaded, but with different model file",
+                    model_info=model_info,
+                )
+            else:
+                logger.info("Predictor already loaded", model_info=model_info)
+                return self.loaded_models[model_info.id]
 
         model_file_path = self.model_cache_dir / self._get_model_file_name(model_info)
 
@@ -311,6 +332,7 @@ class PredictionModelManager:
         )
 
         self.loaded_models[model_info.id] = predictor
+        self.loaded_models_config[model_info.id] = model_info.model_config
 
         return predictor
 
