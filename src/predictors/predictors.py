@@ -106,7 +106,7 @@ class MegaDetectorV5Predictor(AIPredictor):
         # self.model = checkpoint['model'].float().fuse().eval()  # FP32 model
 
         if (self.device != "cpu") and torch.cuda.is_available():
-            print("Sending model to GPU")
+            log.info("Sending model to GPU")
             self.model.to(self.device)
 
     def _preprocess_input_image(self, img_original):
@@ -140,6 +140,7 @@ class MegaDetectorV5Predictor(AIPredictor):
             img = self._preprocess_input_image(image_matrix)
 
             # NMS
+            log.info("Using probability threshold of %s", self.probability_threshold)
             pred = non_max_suppression(
                 prediction=self.model(img), conf_thres=self.probability_threshold
             )
