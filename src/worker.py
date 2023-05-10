@@ -17,7 +17,7 @@ import requests
 
 from urllib.parse import urljoin
 
-from tenacity import retry, stop_after_attempt, wait_fixed
+from tenacity import retry, stop_after_attempt, wait_fixed, RetryError
 from predictors.predictor_factory import AIPredictorFactory
 
 from predictors.predictors import AIPredictor
@@ -173,14 +173,30 @@ class TrapperAIClient:
             self.obtain_new_token()
 
     @retry(stop=stop_after_attempt(5), wait=wait_fixed(1))
-    def _get(self, endpoint: str, is_json=True, timeout: Optional[int] = None):
+    def _get(self, endpoint: str, is_json=True, timeout: Optional[int] = None, streaming=False):
         response = requests.get(
             urljoin(self.trapperai_url, endpoint),
             headers={"Authorization": f"Bearer {self._access_token}"},
             timeout=timeout,
+            stream=streaming,
         )
 
+        if not response.ok:
+            logger.error(
+                "Error during communication with TrapperAI server",
+                endpoint=endpoint,
+                status_code=response.status_code,
+                error=response.content,
+            )
+            if response.status_code == 401:
+                logger.info("Request failed with 401, trying to refresh token")
+                self.refresh_token()
+                return self._get(endpoint, is_json, timeout)
+
         response.raise_for_status()
+
+        if streaming:
+            return response
 
         if is_json:
             return response.json()
@@ -237,8 +253,8 @@ class TrapperAIClient:
 
     def fetch_model_file(self, model_id: str):
         return self._get(
-            f"/api/prediction_models/{model_id}/model_file/", is_json=False, timeout=600
-        )
+            f"/api/prediction_models/{model_id}/model_file/", is_json=False, timeout=600, streaming=True
+        )        
 
     def save_batch_results(
         self, batch_id: str, results: List[ResourceProcessingResult]
@@ -316,20 +332,29 @@ class PredictionModelManager:
         ):
             logger.info("Downloading model", model_info=model_info)
             with model_file_path.open("wb") as f:
-                f.write(client.fetch_model_file(model_info.id))
+                response = client.fetch_model_file(model_info.id)
+                for chunk in response.iter_content(chunk_size=4096):
+                    f.write(chunk)
 
-            assert (
-                self._calculate_checksum(model_file_path) == model_info.model_file_hash
-            )
+            logger.info("Verifying model file checksum", model_info=model_info)
+            downloaded_file_checksum = self._calculate_checksum(model_file_path)
+            if downloaded_file_checksum != model_info.model_file_hash:
+                logger.error(
+                    "Model file checksum does not match",
+                    model_info=model_info,
+                    downloaded_file_checksum=downloaded_file_checksum,
+                )
+                raise RuntimeError("Model file checksum does not match")
 
             logger.info("Model downloaded", model_info=model_info)
 
-        logger.info("Loading model", model_info=model_info)
+        logger.info("Loading model from file", model_info=model_info)
         predictor = self.factory.create_predictor(
             predictor_class=model_info.predictor_class,
             model_file_path=model_file_path,
             model_config=model_info.model_config,
         )
+        logger.info("Model loaded", model_info=model_info)
 
         self.loaded_models[model_info.id] = predictor
         self.loaded_models_config[model_info.id] = model_info.model_config
@@ -355,7 +380,7 @@ class RunBatchPrediction(Task):
 
         self.client = TrapperAIClient()
 
-    def run(self, batch_id: str):
+    def process_batch(self, batch_id: str):
         log = logger.bind(batch_id=batch_id)
 
         log.info("Started processing of resource batch")
@@ -390,8 +415,11 @@ class RunBatchPrediction(Task):
             if resource.status.value != ResourceProcessingStatus.IN_PROGRESS:
                 log.warning("Invalid resource state, skipping", resource_id=resource.id)
 
+            log.info("Fetching resource image", resource_id=resource.id)
             image = client.fetch_image(resource.id)
+            log.info("Resource image fetched", resource_id=resource.id)
 
+            log.info("Running prediction", resource_id=resource.id)
             bboxes = predictor.predict(image)
 
             result = ResourceProcessingResult(
@@ -411,6 +439,14 @@ class RunBatchPrediction(Task):
         client.update_batch_processing_stage(batch_id, ProcessingStage.FINISHED)
 
         log.info("Batch processing finished")
+
+    def run(self, batch_id: str):
+        try:
+            self.process_batch(batch_id)
+        except RetryError as e:
+            # handle tenacity RetryError explicitly because it breaks celery autoretry
+            logger.error("RetryError", exc=e)
+            raise self.retry()
 
     def on_failure(self, exc, task_id, args, kwargs, einfo):
         logger.error("on_failure", task_id=task_id, args=args, kwargs=kwargs)
