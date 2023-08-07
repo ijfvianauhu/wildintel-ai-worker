@@ -3,6 +3,7 @@ from .predictors import (
     MegaDetectorV4Predictor,
     MegaDetectorV5Predictor,
     Yolov5Predictor,
+    Yolov8Predictor,
 )
 
 
@@ -26,6 +27,11 @@ class AIPredictorFactory:
             return Yolov5Predictor(
                 model_file_path,
                 image_size=model_config.get("image_size", 1000),
+            )
+        elif predictor_class == "Yolov8Predictor":
+            return Yolov8Predictor(
+                model_file_path,
+                image_size=model_config.get("image_size", 1024),
             )
         else:
             raise NotImplementedError
