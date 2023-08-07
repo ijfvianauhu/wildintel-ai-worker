@@ -100,14 +100,9 @@ class Yolov8Predictor(AIPredictor):
             boxes[:, 2] = predictions[:, 3] / image_matrix.shape[0]
             boxes[:, 3] = predictions[:, 2] / image_matrix.shape[1]
 
-            boxes = boxes.tolist()
-
-            scores = predictions[:, 4].tolist()
-            classes = predictions[:, 5].tolist()
-
-            all_boxes.extend(boxes)
-            all_scores.extend(scores)
-            all_classes.extend(classes)
+            all_boxes.extend(boxes.tolist())
+            all_scores.extend(predictions[:, 4].tolist())
+            all_classes.extend(predictions[:, 5].tolist())
 
         return {"bboxes": all_boxes, "scores": all_scores, "classes": all_classes}
 
