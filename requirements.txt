@@ -16,4 +16,3 @@ protobuf==3.20.1
 tenacity>=8.2,<9
 
 ultralytics==8.0.111
-jupyterlab==3.6.3
