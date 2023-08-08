@@ -74,7 +74,7 @@ class Yolov8Predictor(AIPredictor):
     MODEL_FILE_EXTENSION = ".pt"
     CONFIDENCE_THRESHOLD: float = 0.25
     IOU_THRESHOLD: float = 0.7
-    AGNOSTIC_NMS: bool = False
+    AGNOSTIC_NMS: bool = True
 
     def __init__(self, weights_path: Path, image_size: int):
         self.model = YOLO(model=weights_path)
