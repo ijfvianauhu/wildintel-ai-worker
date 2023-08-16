@@ -6,7 +6,6 @@ opencv-python>=4.1.2
 torch==1.10.1
 torchvision==0.11.2
 yolov5==6.2.3
-itb==0.0.4
 structlog
 requests
 pyjwt
@@ -16,3 +15,5 @@ protobuf==3.20.1
 tenacity>=8.2,<9
 
 ultralytics==8.0.111
+dill==0.3.7
+
