@@ -25,6 +25,7 @@ services:
         <<: *common-env
         QUEUE_NAME: $QUEUE_NAME
       command: "./bin/worker.sh"
+      restart: unless-stopped
       tty: true
       user: "1000:1000"
       volumes:
