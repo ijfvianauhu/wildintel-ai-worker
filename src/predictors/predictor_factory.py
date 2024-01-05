@@ -1,6 +1,5 @@
 from click import Path
 from .predictors import (
-    MegaDetectorV4Predictor,
     MegaDetectorV5Predictor,
     Yolov5Predictor,
     Yolov8Predictor,
@@ -18,6 +17,8 @@ class AIPredictorFactory:
                 probability_threshold=model_config.get("probability_threshold", 0.1),
             )
         elif predictor_class == "MegaDetectorV4Predictor":
+            from .megadetector_v4 import MegaDetectorV4Predictor
+
             return MegaDetectorV4Predictor(
                 model_file_path,
                 use_cpu=False,
@@ -32,6 +33,22 @@ class AIPredictorFactory:
             return Yolov8Predictor(
                 model_file_path,
                 image_size=model_config.get("image_size", 1024),
+            )
+        elif predictor_class == "YoloRPredictor":
+            from .darknet_predictors import YoloRPredictor
+
+            return YoloRPredictor(
+                model_file_path,
+                image_size=model_config.get("image_size", 640),
+                swap_bgr=model_config.get("swap_bgr", True),
+            )
+        elif predictor_class == "DarknetPredictor":
+            from .darknet_predictors import DarknetPredictor
+
+            return DarknetPredictor(
+                model_file_path,
+                image_size=model_config.get("image_size", 640),
+                swap_bgr=model_config.get("swap_bgr", False),
             )
         else:
             raise NotImplementedError

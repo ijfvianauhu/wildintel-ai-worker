@@ -1,6 +1,6 @@
 celery
 watchdog[watchmedo]
-tensorflow==2.7.0
+# tensorflow==2.13
 # tensorflow-gpu==2.7.0
 opencv-python>=4.1.2
 torch==1.10.1
@@ -11,9 +11,11 @@ requests
 pyjwt
 pydantic>=1.10,<2
 rich>=13.0,<14
-protobuf==3.20.1
+protobuf==3.20.3
 tenacity>=8.2,<9
 
 ultralytics==8.0.111
 dill==0.3.7
 
+pytorch-wavelets==1.3.0
+pywavelets==1.4.1

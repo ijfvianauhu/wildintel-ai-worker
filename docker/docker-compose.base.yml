@@ -4,7 +4,7 @@ x-logging:
   &default-logging
   driver: "json-file"
   options:
-    max-size: "20m"
+    max-size: "50m"
 
 x-env:
   &common-env

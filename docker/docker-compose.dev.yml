@@ -10,3 +10,7 @@ x-volumes:
 services:
   worker-ai:
     <<: *dev-overrides
+    deploy:
+      resources:
+        limits:
+          memory: 16G
