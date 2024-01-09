@@ -41,6 +41,8 @@ class DarknetPredictor(AIPredictor):
         use_cpu: bool = False,
         config_name: str = "yolor_csp",
         swap_bgr: bool = False,
+        confidence_threshold: float = CONFIDENCE_THRESHOLD,
+        iou_threshold: float = IOU_THRESHOLD,
     ):
         config_name = config_name.lower()
         if "/" in config_name or "\\" in config_name:
@@ -63,6 +65,8 @@ class DarknetPredictor(AIPredictor):
         self.image_size = image_size
         self.stride = self.STRIDE
         self.swap_bgr = swap_bgr
+        self.confidence_threshold = confidence_threshold
+        self.iou_threshold = iou_threshold
 
     def predict(self, image_matrix: np.array) -> dict:
         img = self._preprocess_input_image(image_matrix)
@@ -73,11 +77,11 @@ class DarknetPredictor(AIPredictor):
         classes = []
 
         # NMS
-        log.info("Using confidence threshold of %s", self.CONFIDENCE_THRESHOLD)
+        log.info("Using confidence threshold of %s", self.confidence_threshold)
         pred = non_max_suppression(
             prediction=raw_results[0],
-            conf_thres=self.CONFIDENCE_THRESHOLD,
-            iou_thres=self.IOU_THRESHOLD,
+            conf_thres=self.confidence_threshold,
+            iou_thres=self.iou_threshold,
             agnostic=self.AGNOSTIC_NMS,
         )
 

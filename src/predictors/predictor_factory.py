@@ -44,6 +44,9 @@ class AIPredictorFactory:
                 model_file_path,
                 image_size=model_config.get("image_size", 640),
                 swap_bgr=model_config.get("swap_bgr", True),
+                config_name=model_config.get("config_name", "yolor_csp"),
+                confidence_threshold=model_config.get("confidence_threshold", 0.25),
+                iou_threshold=model_config.get("iou_threshold", 0.5),
             )
         elif predictor_class == "DarknetPredictor":
             from .DarknetPredictor import DarknetPredictor
@@ -52,6 +55,9 @@ class AIPredictorFactory:
                 model_file_path,
                 image_size=model_config.get("image_size", 640),
                 swap_bgr=model_config.get("swap_bgr", False),
+                config_name=model_config.get("config_name", "yolor_csp"),
+                confidence_threshold=model_config.get("confidence_threshold", 0.25),
+                iou_threshold=model_config.get("iou_threshold", 0.5),
             )
         else:
             raise NotImplementedError
