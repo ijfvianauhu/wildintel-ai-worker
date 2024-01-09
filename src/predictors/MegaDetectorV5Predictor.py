@@ -38,6 +38,7 @@ class MegaDetectorV5Predictor(AIPredictor):
         stride: int = STRIDE,
         conf_digits: int = CONF_DIGITS,
         coord_digits: int = COORD_DIGITS,
+        swap_bgr: bool = False,
     ):
         self.probability_threshold = probability_threshold
         self.image_size = image_size
@@ -58,6 +59,8 @@ class MegaDetectorV5Predictor(AIPredictor):
             log.info("Sending model to GPU")
             self.model.to(self.device)
 
+        self.swap_bgr = swap_bgr
+
     def _preprocess_input_image(self, img_original):
         # padded resize
         # JIT requires auto=False
@@ -65,7 +68,9 @@ class MegaDetectorV5Predictor(AIPredictor):
             img_original, new_shape=self.image_size, stride=self.stride, auto=True
         )[0]
 
-        # HWC to CHW; PIL Image is RGB already
+        if self.swap_bgr:
+            img = img[:, :, ::-1]
+
         img = img.transpose((2, 0, 1))
         img = np.ascontiguousarray(img)
         img = torch.from_numpy(img)

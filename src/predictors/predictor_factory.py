@@ -17,6 +17,7 @@ class AIPredictorFactory:
                 model_file_path,
                 use_cpu=False,
                 probability_threshold=model_config.get("probability_threshold", 0.1),
+                swap_bgr=model_config.get("swap_bgr", False),
             )
         elif predictor_class == "MegaDetectorV4Predictor":
             from .MegaDetectorV4Predictor import MegaDetectorV4Predictor
