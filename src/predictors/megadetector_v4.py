@@ -2,7 +2,7 @@ import tensorflow as tf
 from typing import Dict, List
 import numpy as np
 
-from base import AIPredictor
+from .base import AIPredictor
 
 
 class MegaDetectorV4Predictor(AIPredictor):

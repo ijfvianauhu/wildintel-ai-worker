@@ -1,7 +1,6 @@
 celery
 watchdog[watchmedo]
-# tensorflow==2.13
-# tensorflow-gpu==2.7.0
+tensorflow==2.13
 opencv-python>=4.1.2
 torch==1.10.1
 torchvision==0.11.2
