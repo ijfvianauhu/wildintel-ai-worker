@@ -20,7 +20,7 @@ from urllib.parse import urljoin
 from tenacity import retry, stop_after_attempt, wait_fixed, RetryError
 from predictors.predictor_factory import AIPredictorFactory
 
-from predictors.predictors import AIPredictor
+from predictors.base import AIPredictor
 from celery.utils.log import get_task_logger
 
 

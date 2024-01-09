@@ -4,6 +4,10 @@ import numpy as np
 
 from .base import AIPredictor
 
+import logging
+
+log = logging.getLogger(__name__)
+
 
 class MegaDetectorV4Predictor(AIPredictor):
     MODEL_FILE_EXTENSION = ".pb"

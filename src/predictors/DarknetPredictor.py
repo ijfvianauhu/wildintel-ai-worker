@@ -127,15 +127,3 @@ class DarknetPredictor(AIPredictor):
             img = torch.unsqueeze(img, 0)
 
         return img
-
-
-class YoloRPredictor(DarknetPredictor):
-    def __init__(
-        self,
-        weights_path: Path,
-        image_size: int,
-        use_cpu: bool = False,
-        config_name: str = "yolor_csp",
-        swap_bgr: bool = True,
-    ):
-        super().__init__(weights_path, image_size, use_cpu, config_name)

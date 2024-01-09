@@ -1,11 +1,5 @@
-from pathlib import Path
-
-import numpy as np
-import torch
-import yolov5
-from ultralytics import YOLO
-
-from .utils import (
+from predictors.base import AIPredictor
+from predictors.utils import (
     letterbox,
     non_max_suppression,
     scale_coords,
@@ -14,85 +8,14 @@ from .utils import (
     yolo2xyxy,
 )
 
-from .base import AIPredictor
+
+import numpy as np
+import torch
+import yolov5
 
 import logging
 
-log = logging.getLogger("Predictors")
-
-
-class Yolov5Predictor(AIPredictor):
-    MODEL_FILE_EXTENSION = ".pt"
-    CONFIDENCE_THRESHOLD: float = 0.25
-    IOU_THRESHOLD: float = 0.6
-    CLASS_AGNOSTIC: bool = False
-    MULTI_LABEL: bool = False
-    MAX_DET: int = 1000
-
-    def __init__(self, weights_path: Path, image_size: int):
-        self.model = yolov5.load(str(weights_path))
-
-        self.model.conf = self.CONFIDENCE_THRESHOLD  # NMS confidence threshold
-        self.model.iou = self.IOU_THRESHOLD  # NMS IoU threshold
-        self.model.agnostic = self.CLASS_AGNOSTIC  # NMS class-agnostic
-        self.model.multi_label = self.MULTI_LABEL  # NMS multiple labels per box
-        self.model.max_det = self.MAX_DET  # maximum number of detections per image
-
-        self.image_size = image_size
-
-    def predict(self, image_matrix: np.array) -> dict:
-        results = self.model(image_matrix, size=self.image_size)
-        predictions = results.pred[0].cpu()
-        boxes = predictions[:, :4].detach().clone()
-
-        boxes[:, 0] = predictions[:, 1] / image_matrix.shape[0]
-        boxes[:, 1] = predictions[:, 0] / image_matrix.shape[1]
-        boxes[:, 2] = predictions[:, 3] / image_matrix.shape[0]
-        boxes[:, 3] = predictions[:, 2] / image_matrix.shape[1]
-
-        boxes = boxes.tolist()
-
-        scores = predictions[:, 4].tolist()
-        classes = predictions[:, 5].tolist()
-
-        return {"bboxes": boxes, "scores": scores, "classes": classes}
-
-
-class Yolov8Predictor(AIPredictor):
-    MODEL_FILE_EXTENSION = ".pt"
-    CONFIDENCE_THRESHOLD: float = 0.25
-    IOU_THRESHOLD: float = 0.7
-    AGNOSTIC_NMS: bool = True
-
-    def __init__(self, weights_path: Path, image_size: int):
-        self.model = YOLO(model=weights_path)
-        self.image_size = image_size
-
-    def predict(self, image_matrix: np.array) -> dict:
-        all_boxes = []
-        all_scores = []
-        all_classes = []
-
-        for result in self.model(
-            image_matrix,
-            imgsz=self.image_size,
-            conf=self.CONFIDENCE_THRESHOLD,
-            iou=self.IOU_THRESHOLD,
-            agnostic_nms=self.AGNOSTIC_NMS,
-        ):
-            predictions = result.boxes.data.cpu().numpy()
-            boxes = predictions[:, :4].copy()
-
-            boxes[:, 0] = predictions[:, 1] / image_matrix.shape[0]
-            boxes[:, 1] = predictions[:, 0] / image_matrix.shape[1]
-            boxes[:, 2] = predictions[:, 3] / image_matrix.shape[0]
-            boxes[:, 3] = predictions[:, 2] / image_matrix.shape[1]
-
-            all_boxes.extend(boxes.tolist())
-            all_scores.extend(predictions[:, 4].tolist())
-            all_classes.extend(predictions[:, 5].tolist())
-
-        return {"bboxes": all_boxes, "scores": all_scores, "classes": all_classes}
+log = logging.getLogger(__name__)
 
 
 class MegaDetectorV5Predictor(AIPredictor):

@@ -1,7 +1,9 @@
 from click import Path
-from .predictors import (
-    MegaDetectorV5Predictor,
-    Yolov5Predictor,
+
+from .Yolov5Predictor import Yolov5Predictor
+
+from .MegaDetectorV5Predictor import MegaDetectorV5Predictor
+from .Yolov8Predictor import (
     Yolov8Predictor,
 )
 
@@ -17,7 +19,7 @@ class AIPredictorFactory:
                 probability_threshold=model_config.get("probability_threshold", 0.1),
             )
         elif predictor_class == "MegaDetectorV4Predictor":
-            from .megadetector_v4 import MegaDetectorV4Predictor
+            from .MegaDetectorV4Predictor import MegaDetectorV4Predictor
 
             return MegaDetectorV4Predictor(
                 model_file_path,
@@ -35,7 +37,7 @@ class AIPredictorFactory:
                 image_size=model_config.get("image_size", 1024),
             )
         elif predictor_class == "YoloRPredictor":
-            from .darknet_predictors import YoloRPredictor
+            from .YoloRPredictor import YoloRPredictor
 
             return YoloRPredictor(
                 model_file_path,
@@ -43,7 +45,7 @@ class AIPredictorFactory:
                 swap_bgr=model_config.get("swap_bgr", True),
             )
         elif predictor_class == "DarknetPredictor":
-            from .darknet_predictors import DarknetPredictor
+            from .DarknetPredictor import DarknetPredictor
 
             return DarknetPredictor(
                 model_file_path,
