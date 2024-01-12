@@ -16,7 +16,7 @@ export STAGING_SWITCH=""
 
 export COMPOSE_PROJECT_NAME="trapper-ai-worker"
 
-export DOCKERFILE=docker/Dockerfile
+export DOCKERFILE=${DOCKERFILE:-docker/Dockerfile}
 
 # Default Celery worker concurrency
 export CONCURRENCY=1
@@ -168,6 +168,10 @@ stop() {
   docker compose "${compose_files[@]}" down --remove-orphans
 }
 
+restart() {
+  docker compose "${compose_files[@]}" restart
+}
+
 logs() {
   docker compose "${compose_files[@]}" logs -f
 }
@@ -194,6 +198,8 @@ main() {
     logs
   elif [ "$cmd" = "shell" ]; then
     docker_shell
+  elif [ "$cmd" = "restart" ]; then
+    restart
   else
     print_err "Invalid command: ${cmd}"
   fi

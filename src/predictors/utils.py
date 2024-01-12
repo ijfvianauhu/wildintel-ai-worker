@@ -9,7 +9,7 @@ import torchvision
 
 import logging
 
-LOGGER = logging.getLogger("yolov5")
+LOGGER = logging.getLogger(__name__)
 
 
 def truncate_float_array(xs, precision=3):

@@ -20,7 +20,7 @@ from urllib.parse import urljoin
 from tenacity import retry, stop_after_attempt, wait_fixed, RetryError
 from predictors.predictor_factory import AIPredictorFactory
 
-from predictors.predictors import AIPredictor
+from predictors.base import AIPredictor
 from celery.utils.log import get_task_logger
 
 
@@ -173,7 +173,13 @@ class TrapperAIClient:
             self.obtain_new_token()
 
     @retry(stop=stop_after_attempt(5), wait=wait_fixed(1))
-    def _get(self, endpoint: str, is_json=True, timeout: Optional[int] = None, streaming=False):
+    def _get(
+        self,
+        endpoint: str,
+        is_json=True,
+        timeout: Optional[int] = None,
+        streaming=False,
+    ):
         response = requests.get(
             urljoin(self.trapperai_url, endpoint),
             headers={"Authorization": f"Bearer {self._access_token}"},
@@ -253,8 +259,11 @@ class TrapperAIClient:
 
     def fetch_model_file(self, model_id: str):
         return self._get(
-            f"/api/prediction_models/{model_id}/model_file/", is_json=False, timeout=600, streaming=True
-        )        
+            f"/api/prediction_models/{model_id}/model_file/",
+            is_json=False,
+            timeout=600,
+            streaming=True,
+        )
 
     def save_batch_results(
         self, batch_id: str, results: List[ResourceProcessingResult]
@@ -304,6 +313,9 @@ class PredictionModelManager:
         return f"{model_info.id}{ext}"
 
     def get_predictor(self, client: TrapperAIClient, model_info: ModelInfo):
+        import gc
+
+        gc.collect()
         if model_info.id in self.loaded_models:
             if json.dumps(model_info.model_config, sort_keys=True) != json.dumps(
                 self.loaded_models_config[model_info.id], sort_keys=True
