@@ -69,44 +69,55 @@ class DarknetPredictor(AIPredictor):
         self.iou_threshold = iou_threshold
 
     def predict(self, image_matrix: np.array) -> dict:
-        img = self._preprocess_input_image(image_matrix)
-        raw_results = self.model(img, verbose=False)
+        with torch.no_grad():
+            img = self._preprocess_input_image(image_matrix)
+            raw_results = self.model(img, verbose=False)
 
-        bboxes = []
-        scores = []
-        classes = []
+            prediction = raw_results[0].clone()
 
-        # NMS
-        log.info("Using confidence threshold of %s", self.confidence_threshold)
-        pred = non_max_suppression(
-            prediction=raw_results[0],
-            conf_thres=self.confidence_threshold,
-            iou_thres=self.iou_threshold,
-            agnostic=self.AGNOSTIC_NMS,
-        )
+            bboxes = []
+            scores = []
+            classes = []
 
-        # format detections/bounding boxes
-        gn = torch.tensor(image_matrix.shape)[[0, 1, 0, 1]]  # normalization gain hwhw
+            # NMS
+            log.info("Using confidence threshold of %s", self.confidence_threshold)
+            pred = non_max_suppression(
+                prediction=prediction,
+                conf_thres=self.confidence_threshold,
+                iou_thres=self.iou_threshold,
+                agnostic=self.AGNOSTIC_NMS,
+            )
 
-        for det in pred:
-            if not len(det):
-                continue
-            # Rescale boxes from img_size to im0 size
-            det[:, :4] = scale_coords(
-                img.shape[2:], det[:, :4], image_matrix.shape
-            ).round()
+            # format detections/bounding boxes
+            gn = torch.tensor(image_matrix.shape)[
+                [0, 1, 0, 1]
+            ]  # normalization gain hwhw
 
-            for *xyxy, conf, cls in reversed(det):
-                xyxy = (yolo2xyxy(torch.tensor(xyxy).view(1, 4)) / gn).view(-1).tolist()
-                conf = truncate_float(conf.tolist(), precision=self.CONF_DIGITS)
+            for det in pred:
+                if not len(det):
+                    continue
+                # Rescale boxes from img_size to im0 size
+                det[:, :4] = scale_coords(
+                    img.shape[2:], det[:, :4], image_matrix.shape
+                ).round()
 
-                cls = int(cls.tolist()) + 1
+                for *xyxy, conf, cls in reversed(det):
+                    xyxy = (
+                        (yolo2xyxy(torch.tensor(xyxy).view(1, 4)) / gn)
+                        .view(-1)
+                        .tolist()
+                    )
+                    conf = truncate_float(conf.tolist(), precision=self.CONF_DIGITS)
 
-                bboxes.append(truncate_float_array(xyxy, precision=self.COORD_DIGITS))
-                scores.append(conf)
-                classes.append(float(cls))
+                    cls = int(cls.tolist()) + 1
 
-        return {"bboxes": bboxes, "scores": scores, "classes": classes}
+                    bboxes.append(
+                        truncate_float_array(xyxy, precision=self.COORD_DIGITS)
+                    )
+                    scores.append(conf)
+                    classes.append(float(cls))
+
+            return {"bboxes": bboxes, "scores": scores, "classes": classes}
 
     def _preprocess_input_image(self, img_original):
         # padded resize
