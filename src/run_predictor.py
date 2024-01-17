@@ -1,4 +1,5 @@
 import argparse
+import gc
 import json
 
 import cv2
@@ -8,10 +9,11 @@ from predictors.predictor_factory import AIPredictorFactory
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--predictor_class", type=str)
-    parser.add_argument("--model_file_path", type=str)
+    parser.add_argument("--predictor_class", type=str, required=True)
+    parser.add_argument("--model_file_path", type=str, required=True)
     parser.add_argument("--model_config", type=str, default="{}")
-    parser.add_argument("--image_path", type=str)
+    parser.add_argument("--image_path", type=str, required=True)
+    parser.add_argument("--repeat", type=int, default=1)
     args = parser.parse_args()
 
     predictor_factory = AIPredictorFactory()
@@ -27,8 +29,10 @@ def main():
 
         img = cv2.imdecode(np.frombuffer(image_bytes, np.uint8), cv2.IMREAD_COLOR)
 
-    results = predictor.predict(img)
-    print(results)
+    for _ in range(args.repeat):
+        results = predictor.predict(img)
+        print(results)
+        gc.collect()
 
 
 if __name__ == "__main__":
