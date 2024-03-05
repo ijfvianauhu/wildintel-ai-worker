@@ -1,7 +1,6 @@
 celery
 watchdog[watchmedo]
 opencv-python>=4.1.2
-yolov5==6.2.3
 structlog
 requests
 pyjwt
