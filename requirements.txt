@@ -1,9 +1,6 @@
 celery
 watchdog[watchmedo]
-tensorflow==2.13
 opencv-python>=4.1.2
-torch==1.10.1
-torchvision==0.11.2
 yolov5==6.2.3
 structlog
 requests
@@ -13,8 +10,11 @@ rich>=13.0,<14
 protobuf==3.20.3
 tenacity>=8.2,<9
 
-ultralytics==8.0.111
-dill==0.3.7
 
 pytorch-wavelets==1.3.0
 pywavelets==1.4.1
+
+ultralytics==8.1.23
+torch==2.2.1
+torchvision==0.17.1
+yolov5==7.0.13

@@ -309,7 +309,7 @@ class PredictionModelManager:
             return h.hexdigest()
 
     def _get_model_file_name(self, model_info: ModelInfo):
-        ext = self.factory.get_model_file_extension(model_info.predictor_class)
+        ext = self.factory.get_model_file_extension()
         return f"{model_info.id}{ext}"
 
     def get_predictor(self, client: TrapperAIClient, model_info: ModelInfo):

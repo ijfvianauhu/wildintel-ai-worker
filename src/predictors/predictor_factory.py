@@ -19,14 +19,6 @@ class AIPredictorFactory:
                 probability_threshold=model_config.get("probability_threshold", 0.1),
                 swap_bgr=model_config.get("swap_bgr", False),
             )
-        elif predictor_class == "MegaDetectorV4Predictor":
-            from .MegaDetectorV4Predictor import MegaDetectorV4Predictor
-
-            return MegaDetectorV4Predictor(
-                model_file_path,
-                use_cpu=False,
-                probability_threshold=model_config.get("probability_threshold", 0.1),
-            )
         elif predictor_class == "Yolov5Predictor":
             return Yolov5Predictor(
                 model_file_path,
@@ -62,8 +54,5 @@ class AIPredictorFactory:
         else:
             raise NotImplementedError
 
-    def get_model_file_extension(self, predictor_class: str):
-        if predictor_class == "MegaDetectorV4Predictor":
-            return ".pb"
-
+    def get_model_file_extension(self):
         return ".pt"
