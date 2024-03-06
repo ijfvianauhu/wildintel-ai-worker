@@ -1,4 +1,4 @@
-FROM nvidia/cuda:12.3.1-runtime-ubuntu22.04 as base
+FROM nvidia/cuda:11.8.0-runtime-ubuntu22.04 as base
 
 ARG DEBIAN_FRONTEND=noninteractive
 
@@ -22,7 +22,8 @@ WORKDIR /code
 RUN pip install --upgrade pip --no-cache-dir
 RUN pip install \
     -r requirements.txt \
-    --no-cache-dir
+    --no-cache-dir \
+    --extra-index-url https://download.pytorch.org/whl/cu118
 
 RUN chown -R 1000:1000 /model_cache
 
