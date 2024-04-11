@@ -118,4 +118,4 @@ We also have [TRAPPER Mailing List](https://groups.google.com/d/forum/trapper-pr
 
 ## 📜 License
 
-Read more in [TRAPPER License](https://gitlab.com/oscf/trapper-ai-worker/-/blob/master/LICENSE).
+Read more in [TRAPPER License](https://gitlab.com/oscf/trapper-ai-worker/-/blob/main/LICENSE).
