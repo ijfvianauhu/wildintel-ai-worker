@@ -34,7 +34,7 @@ TrapperAI Worker is responsible for initializing and executing AI models. It can
 By default, TrapperAI Worker supports:
 
 - **MegaDetector** v5a for empty, human, vehicle or animal detection;
-- **Trapper AI Species Classifier** (CISIM v2, TrapperAI 02.2024) developed by OSCF, which classifies 20 European mammal species;
+- **Trapper AI Species Classifier** (CISIM v2, [TrapperAI v02.2024](https://huggingface.co/OSCF/TrapperAI-v02.2024)) developed by OSCF, which classifies 20 European mammal species;
 - **DeerAI** (developed by MELES).
 
 TrapperAI Worker can be easily extended to support any PyTorch-based AI models for wildlife conservation, such as **DeepFaune**.
