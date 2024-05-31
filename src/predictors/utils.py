@@ -7,6 +7,8 @@ import cv2
 import torch
 import torchvision
 
+import supervision as sv
+
 import logging
 
 LOGGER = logging.getLogger(__name__)
@@ -301,3 +303,32 @@ def non_max_suppression(
             break  # time limit exceeded
 
     return output
+
+
+def remove_zero_area_bboxes(results: dict):
+    bboxes = results["bboxes"]
+    scores = results["scores"]
+    classes = results["classes"]
+    results = {
+        "bboxes": [],
+        "scores": [],
+        "classes": [],
+    }
+    for bbox, score, class_id in zip(bboxes, scores, classes):
+        if bbox[2] - bbox[0] > 0 and bbox[3] - bbox[1] > 0:
+            results["bboxes"].append(bbox)
+            results["scores"].append(score)
+            results["classes"].append(class_id)
+    return results
+
+
+def trapperai_results_to_supervision(results: dict) -> sv.Detections:
+    bboxes = results["bboxes"]
+    scores = results["scores"]
+    classes = results["classes"]
+    detections = sv.Detections(
+        xyxy=np.asarray(bboxes).astype(np.float64).reshape(-1, 4),
+        confidence=np.asarray(scores).astype(np.float64),
+        class_id=np.asarray(classes).astype(int),
+    )
+    return detections

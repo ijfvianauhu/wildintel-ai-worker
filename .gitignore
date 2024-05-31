@@ -32,3 +32,5 @@ logfile
 /certs
 /docker/certs
 /values.override.*
+/model_cache
+/test_data_local

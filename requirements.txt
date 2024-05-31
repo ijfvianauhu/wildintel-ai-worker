@@ -18,3 +18,9 @@ torchvision==0.17.1
 yolov5==7.0.13
 
 dill==0.3.8
+
+numpy
+
+supervision>=0.20.0,<1
+
+ipython

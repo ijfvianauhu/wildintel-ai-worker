@@ -23,7 +23,7 @@ class MegaDetectorV5Predictor(AIPredictor):
     STRIDE = 64
     BATCH_SIZE = 4
     CONF_DIGITS = 3
-    COORD_DIGITS = 4
+    COORD_DIGITS = 8
     IMAGE_SIZE = 1280
     # It is smaller than in V4.0 as it was
     # recommended in MD docs
@@ -51,11 +51,16 @@ class MegaDetectorV5Predictor(AIPredictor):
             if torch.cuda.is_available() and not use_cpu
             else "cpu"
         )
+        self.device = "cpu"
+        if torch.cuda.is_available():
+            self.device = torch.device("cuda:0")
+        elif torch.backends.mps.is_available():
+            self.device = torch.device("mps")
 
         self.model = yolov5.load(checkpoint_path)
         # self.model = checkpoint['model'].float().fuse().eval()  # FP32 model
 
-        if (self.device != "cpu") and torch.cuda.is_available():
+        if self.device != "cpu":
             log.info("Sending model to GPU")
             self.model.to(self.device)
 

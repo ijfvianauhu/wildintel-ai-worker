@@ -1,13 +1,12 @@
-import enum
 import hashlib
 import json
 import os
 from pathlib import Path
-from typing import Dict, Generic, List, Optional, TypeVar
+import tempfile
+from typing import Dict, List, Optional
 import cv2
-import numpy as np
-from pydantic import BaseModel
-from pydantic.generics import GenericModel
+
+import supervision as sv
 
 import structlog
 from celery import Celery, Task
@@ -18,10 +17,23 @@ import requests
 from urllib.parse import urljoin
 
 from tenacity import retry, stop_after_attempt, wait_fixed, RetryError
+from api_models import (
+    DetectedObjects,
+    ModelInfo,
+    Predictions,
+    ProcesingStatus,
+    ProcessingStage,
+    ResourceBatch,
+    ResourceProcessingResult,
+    ResourceProcessingResultList,
+    ResourceProcessingStatus,
+)
 from predictors.predictor_factory import AIPredictorFactory
 
 from predictors.base import AIPredictor
 from celery.utils.log import get_task_logger
+
+from predictors.utils import remove_zero_area_bboxes, trapperai_results_to_supervision
 
 
 QUEUE_NAME_PREFIX = "trapper-ai-runtime"
@@ -39,88 +51,6 @@ logger: structlog.BoundLogger = structlog.wrap_logger(get_task_logger(__name__))
 @signals.task_prerun.connect
 def on_task_prerun(sender, task_id, task, args, kwargs, **_):
     structlog.contextvars.bind_contextvars(task_id=task_id, task_name=task.name)
-
-
-class ModelInfo(BaseModel):
-    id: str
-    model_file_hash: str
-    predictor_class: str
-    model_config: dict
-
-
-# Those values must match exactly values specified in TrapperAI
-class ProcessingStage(enum.Enum):
-    CREATED = 100
-    RESOURCE_DOWNLOADING = 200
-    RESOURCE_DOWNLOADING_FINISHED = 250
-    PREDICTION = 300
-    FINISHED = 400
-
-
-class ProcesingStatus(enum.Enum):
-    CREATED = 100
-    IN_PROGRESS = 200
-    SUCCEEDED = 300
-    FAILED = 400
-    CANCELED = 500
-
-
-class ResourceProcessingStage(enum.Enum):
-    INITIAL = 0
-    IMAGE_CRAWLING = 100
-    IMAGE_PREPROCESSING = 200
-    MODEL_PREDICTION = 300
-    FINISHED = 400
-
-
-class ResourceProcessingStatus(enum.Enum):
-    INITIAL = 0
-    IN_PROGRESS = 100
-    FINISHED = 200
-    FAILED = 300
-
-
-StatusT = TypeVar("StatusT")
-
-
-class StatusDto(GenericModel, Generic[StatusT]):
-    label: str
-    value: StatusT
-
-
-class ResourceInfo(BaseModel):
-    id: str
-    status: StatusDto[ResourceProcessingStatus]
-    stage: StatusDto[ResourceProcessingStage]
-
-
-class MinimalPredictionJob(BaseModel):
-    id: str
-    prediction_model_id: str
-
-
-class ResourceBatch(BaseModel):
-    id: str
-    resources: List[ResourceInfo]
-    processing_stage: StatusDto[ProcessingStage]
-    processing_status: StatusDto[ProcesingStatus]
-    job: MinimalPredictionJob
-
-
-class Predictions(BaseModel):
-    bboxes: List[List[float]]
-    scores: List[float]
-    classes: List[float]
-
-
-class ResourceProcessingResult(BaseModel):
-    id: str
-    errors: Optional[List[str]]
-    predictions: Optional[Predictions]
-
-
-class ResourceProcessingResultList(BaseModel):
-    __root__: List[ResourceProcessingResult]
 
 
 class TrapperAIClient:
@@ -246,12 +176,16 @@ class TrapperAIClient:
         data = self._get(f"/api/resource_batches/{batch_id}/")
         return ResourceBatch.parse_obj(data)
 
-    def fetch_image(self, resource_id: str):
-        data = self._get(
-            f"/api/resources/{resource_id}/image/", is_json=False, timeout=30
+    def fetch_resource_to_file(self, resource_id: str, file_path: Path):
+        response = self._get(
+            f"/api/resources/{resource_id}/image/",
+            is_json=False,
+            timeout=300,
+            streaming=True,
         )
-
-        return cv2.imdecode(np.fromstring(data, np.uint8), cv2.IMREAD_COLOR)
+        with file_path.open("wb") as f:
+            for chunk in response.iter_content(chunk_size=4096):
+                f.write(chunk)
 
     def fetch_model_info(self, model_id: str):
         data = self._get(f"/api/prediction_models/{model_id}/")
@@ -297,7 +231,7 @@ class PredictionModelManager:
         self.loaded_models = dict()
         self.loaded_models_config = dict()
         self.loaded_models_file_hash = dict()
-        self.model_cache_dir = Path("/model_cache")
+        self.model_cache_dir = Path(os.environ.get("MODEL_CACHE_DIR", "/model_cache"))
         self.model_cache_dir.mkdir(exist_ok=True)
         self.factory = AIPredictorFactory()
 
@@ -427,16 +361,45 @@ class RunBatchPrediction(Task):
             if resource.status.value != ResourceProcessingStatus.IN_PROGRESS:
                 log.warning("Invalid resource state, skipping", resource_id=resource.id)
 
-            log.info("Fetching resource image", resource_id=resource.id)
-            image = client.fetch_image(resource.id)
-            log.info("Resource image fetched", resource_id=resource.id)
+            resource_results = []
+            detected_objects = DetectedObjects()
+            tracker = sv.ByteTrack()
+            with tempfile.TemporaryDirectory() as tmp_dir:
+                tmp_file = Path(tmp_dir) / f"{resource.id}.bin"
+                log.info("Fetching resource image", resource_id=resource.id)
+                client.fetch_resource_to_file(resource.id, tmp_file)
+                log.info("Resource image fetched", resource_id=resource.id)
 
-            log.info("Running prediction", resource_id=resource.id)
-            bboxes = predictor.predict(image)
+                vid = cv2.VideoCapture(str(tmp_file))
+                frames = int(vid.get(cv2.CAP_PROP_FRAME_COUNT))
+                log.info("Frames", frames=frames)
+                current_frame = 0
+                while True:
+                    ret, frame = vid.read()
+                    if not ret:
+                        break
+                    current_frame += 1
+                    log.info("Frame", frame_no=current_frame, frames=frames)
+                    detected_objects.set_frame(current_frame)
 
-            result = ResourceProcessingResult(
-                id=resource.id, predictions=Predictions.parse_obj(bboxes)
+                    predictions = predictor.predict(frame)
+                    predictions = remove_zero_area_bboxes(predictions)
+                    detections = trapperai_results_to_supervision(predictions)
+                    detections = tracker.update_with_detections(detections)
+                    detected_objects.update_detections(detections)
+
+                    resource_results.append(predictions)
+
+            first_frame = resource_results[0]
+
+            predictions = Predictions(
+                bboxes=first_frame["bboxes"],
+                scores=first_frame["scores"],
+                classes=first_frame["classes"],
+                detected_objects=detected_objects.get_objects(),
             )
+
+            result = ResourceProcessingResult(id=resource.id, predictions=predictions)
             results.append(result)
 
             log.info(
