@@ -1,5 +1,6 @@
 import hashlib
 import json
+import logging
 import os
 from pathlib import Path
 import tempfile
@@ -16,7 +17,7 @@ import requests
 
 from urllib.parse import urljoin
 
-from tenacity import retry, stop_after_attempt, wait_fixed, RetryError
+from tenacity import before_log, retry, stop_after_attempt, wait_fixed, RetryError
 from api_models import (
     DetectedObjects,
     ModelInfo,
@@ -102,7 +103,11 @@ class TrapperAIClient:
         except requests.RequestException:
             self.obtain_new_token()
 
-    @retry(stop=stop_after_attempt(5), wait=wait_fixed(1))
+    @retry(
+        stop=stop_after_attempt(5),
+        wait=wait_fixed(1),
+        before=before_log(logger, logging.INFO),
+    )
     def _get(
         self,
         endpoint: str,
@@ -127,7 +132,12 @@ class TrapperAIClient:
             if response.status_code == 401:
                 logger.info("Request failed with 401, trying to refresh token")
                 self.refresh_token()
-                return self._get(endpoint, is_json, timeout)
+                return self._get(
+                    endpoint=endpoint,
+                    is_json=is_json,
+                    timeout=timeout,
+                    streaming=streaming,
+                )
 
         response.raise_for_status()
 
@@ -320,6 +330,7 @@ class RunBatchPrediction(Task):
     retry_jitter = True
     max_retries = 3
     track_started = True
+    default_retry_delay = 15
 
     def __init__(self) -> None:
         super().__init__()
