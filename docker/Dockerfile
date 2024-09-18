@@ -12,8 +12,11 @@ RUN apt-get update && \
     apt-get install \
     build-essential \
     python3 python3-pip python3-setuptools python3-distutils \
-    ffmpeg libsm6 libxext6 \
+    ffmpeg libsm6 libxext6 sudo \
     -y --no-install-recommends
+
+# RUN useradd -m docker && echo "docker:docker" | chpasswd && adduser docker sudo
+USER root
 
 RUN mkdir /code && mkdir /model_cache
 
@@ -31,5 +34,7 @@ RUN chown -R 1000:1000 /model_cache
 ADD . /code
 
 ENV TRAPPERAI_LOG_LEVEL=info
+
+EXPOSE 8888
 
 CMD ["./bin/worker.sh"]
