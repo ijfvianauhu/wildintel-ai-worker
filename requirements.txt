@@ -16,5 +16,6 @@ ultralytics==8.1.23
 torch==2.2.1
 torchvision==0.17.1
 yolov5==7.0.13
+huggingface-hub==0.24.7  # https://github.com/ml-explore/mlx-examples/issues/994
 
 dill==0.3.8
