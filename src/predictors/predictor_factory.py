@@ -6,7 +6,10 @@ from .MegaDetectorV5Predictor import MegaDetectorV5Predictor
 from .Yolov8Predictor import (
     Yolov8Predictor,
 )
-from .DeepFaunePredictor import DeepFauneDetectionPredictor
+from .DeepFaunePredictor import (
+    DeepFauneDetectionPredictor,
+    DeepFauneClassificationPredictor
+)
 
 
 class AIPredictorFactory:
@@ -23,8 +26,14 @@ class AIPredictorFactory:
         elif predictor_class == "DeepFauneDetectionPredictor":
             return DeepFauneDetectionPredictor(
                 model_file_path,
-                # 640px came from DeepFaune paper
-                image_size=model_config.get("image_size", 640),
+                # 640px was mentioned in the DeepFaune paper
+                # image_size=model_config.get("image_size", 640),
+                image_size=model_config.get("image_size", 960),
+            )
+        elif predictor_class == "DeepFauneClassificationPredictor":
+            return DeepFauneClassificationPredictor(
+                model_file_path,
+                bbox # TODO: przekazywanie bboxa
             )
         elif predictor_class == "Yolov5Predictor":
             return Yolov5Predictor(
