@@ -6,6 +6,7 @@ from .MegaDetectorV5Predictor import MegaDetectorV5Predictor
 from .Yolov8Predictor import (
     Yolov8Predictor,
 )
+from .DeepFaunePredictor import DeepFauneDetectionPredictor
 
 
 class AIPredictorFactory:
@@ -18,6 +19,12 @@ class AIPredictorFactory:
                 use_cpu=False,
                 probability_threshold=model_config.get("probability_threshold", 0.1),
                 swap_bgr=model_config.get("swap_bgr", False),
+            )
+        elif predictor_class == "DeepFauneDetectionPredictor":
+            return DeepFauneDetectionPredictor(
+                model_file_path,
+                # 640px came from DeepFaune paper
+                image_size=model_config.get("image_size", 640),
             )
         elif predictor_class == "Yolov5Predictor":
             return Yolov5Predictor(

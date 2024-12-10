@@ -9,5 +9,5 @@ services:
         reservations:
           devices:
             - driver: nvidia
-              count: all
+              device_ids: [ '0', '1' ]
               capabilities: [ gpu ]
