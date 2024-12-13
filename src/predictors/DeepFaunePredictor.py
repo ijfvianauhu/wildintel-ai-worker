@@ -8,6 +8,7 @@ from pathlib import Path
 
 import timm
 import torch
+import torch.nn as nn
 from torchvision.transforms import InterpolationMode, transforms
 from PIL import Image
 

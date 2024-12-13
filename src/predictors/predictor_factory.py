@@ -29,11 +29,12 @@ class AIPredictorFactory:
                 # 640px was mentioned in the DeepFaune paper
                 # image_size=model_config.get("image_size", 640),
                 image_size=model_config.get("image_size", 960),
+
             )
         elif predictor_class == "DeepFauneClassificationPredictor":
             return DeepFauneClassificationPredictor(
                 model_file_path,
-                bbox # TODO: przekazywanie bboxa
+                # TODO: przekazywanie bboxa
             )
         elif predictor_class == "Yolov5Predictor":
             return Yolov5Predictor(
@@ -43,7 +44,7 @@ class AIPredictorFactory:
         elif predictor_class == "Yolov8Predictor":
             return Yolov8Predictor(
                 model_file_path,
-                image_size=model_config.get("image_size", 1024),
+                image_size=model_config.get("image_size", 1024)
             )
         elif predictor_class == "YoloRPredictor":
             from .YoloRPredictor import YoloRPredictor
