@@ -150,26 +150,6 @@ class DeepFauneClassificationPredictor(AIPredictor):
             )
         ])
 
-    def cropSquareCVtoPIL(self, imagecv, box):
-        x1, y1, x2, y2 = box
-        xsize = (x2 - x1)
-        ysize = (y2 - y1)
-
-        if xsize > ysize:
-            y1 = y1 - int((xsize - ysize) / 2)
-            y2 = y2 + int((xsize - ysize) / 2)
-        if ysize > xsize:
-            x1 = x1 - int((ysize - xsize) / 2)
-            x2 = x2 + int((ysize - xsize) / 2)
-
-        height, width, _ = imagecv.shape
-
-        croppedimagecv = imagecv[max(0, int(y1)):min(int(y2), height), max(0, int(x1)):min(int(x2), width)]
-
-        croppedimage = Image.fromarray(croppedimagecv[:, :, (2, 1, 0)])  # converted to PIL BGR image
-
-        return croppedimage
-
     def predictOnBatch(self, batchtensor, withsoftmax=True):
         return self.model.predict(batchtensor, withsoftmax)
 
@@ -203,6 +183,11 @@ class DeepFauneClassificationPredictor(AIPredictor):
                     yolo_bbox
                 )
 
+                w0 = pixels_bbox[1] / image_matrix.shape[0]
+                w1 = pixels_bbox[0] / image_matrix.shape[1]
+                w2 = pixels_bbox[3] / image_matrix.shape[0]
+                w4 = pixels_bbox[2] / image_matrix.shape[1]
+
                 # Crop image as square based on pixels
                 crop_image = crop_square_cv_to_pil(
                     image_matrix,
@@ -213,8 +198,9 @@ class DeepFauneClassificationPredictor(AIPredictor):
                 scores = self.predictOnBatch(batch)
                 species_max_confidence = np.argmax(scores[0, :])
 
+                # TODO: bez bboxów, bo w Trapperze będą użyte te z detekcji
                 all_boxes.append(
-                    raw_bbox
+                    [w0, w1, w2, w4]
                 )
                 all_scores.append(
                     float(scores[0][species_max_confidence])
