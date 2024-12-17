@@ -1,14 +1,20 @@
 from predictors.base import AIPredictor
+from predictors.utils import (
+    trapper2yolo_bbox,
+    yolo2pixels_bbox,
+    crop_square_cv_to_pil
+)
 
 import numpy as np
 from ultralytics import YOLO
 
-
 from pathlib import Path
+from typing import List, Optional
 
 import timm
 import torch
 import torch.nn as nn
+from torch import tensor
 from torchvision.transforms import InterpolationMode, transforms
 from PIL import Image
 
@@ -75,7 +81,7 @@ class DeepFauneSpeciesModel(nn.Module):
             dynamic_img_size=True
         )
         self.backbone = self.BACKBONE
-        self.nbclasses = len(txt_animalclasses['en'])
+        self.nbclasses = len(self.txt_animalclasses['en'])
 
     def forward(self, input):
         x = self.base_model(input)
@@ -107,8 +113,6 @@ class DeepFauneSpeciesModel(nn.Module):
         """
         device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
-        if path[-3:] != ".pt":
-            path += ".pt"
         try:
             params = torch.load(path, map_location=device)
             args = params['args']
@@ -128,7 +132,7 @@ class DeepFauneClassificationPredictor(AIPredictor):
 
     CROP_SIZE = 182
 
-    def __init__(self, weights_path: Path, bbox: np.array):
+    def __init__(self, weights_path):
         self.model = DeepFauneSpeciesModel()
         self.model.loadWeights(weights_path)
 
@@ -145,8 +149,6 @@ class DeepFauneClassificationPredictor(AIPredictor):
                 std=tensor([0.2290, 0.2240, 0.2250])
             )
         ])
-
-        self.bbox = bbox
 
     def cropSquareCVtoPIL(self, imagecv, box):
         x1, y1, x2, y2 = box
@@ -176,25 +178,51 @@ class DeepFauneClassificationPredictor(AIPredictor):
 
         return preprocess_image.unsqueeze(dim=0)
 
-    def predict(self, image_matrix: np.array) -> dict:
+    def predict(self, image_matrix: np.array, detected_objects: Optional[List[dict]] = None) -> dict:
         all_boxes = []
         all_scores = []
         all_classes = []
 
-        cropped_img = self.cropSquareCVtoPIL(image_matrix, self.bbox)
+        print(f'[DEBUG] Klasyfikacja na CROPACH')
+        print(f'[DEBUG] detected_objects | {detected_objects}')
+        print(f'[DEBUG] Klasyfikacja na CROPACH')
 
-        batch = self.preprocessImage(cropped_img)
-        scores = self.predictOnBatch(batch)
-        species_max_confidence = np.argmax(scores[0, :])
+        if not detected_objects:
+            raise NotImplementedError("DeepFaune classifier expect to have bboxes")
+        else:
+            for sample in detected_objects:
+                raw_bbox = sample["bboxes"][0]
 
-        all_boxes.append(
-            self.bbox
-        )
-        all_scores.append([
-            float(scores[0][species_max_confidence])
-        ])
-        all_classes.append(
-            [species_max_confidence]
-        )
+                # Convert Trapper bbox to YOLO bbox
+                yolo_bbox = trapper2yolo_bbox(raw_bbox)
+
+                # cropped_img = self.cropSquareCVtoPIL(image_matrix, raw_bbox)
+                # Convert YOLO bbox to pixels
+                pixels_bbox = yolo2pixels_bbox(
+                    image_matrix,
+                    yolo_bbox
+                )
+
+                # Crop image as square based on pixels
+                crop_image = crop_square_cv_to_pil(
+                    image_matrix,
+                    pixels_bbox
+                )
+
+                batch = self.preprocessImage(crop_image)
+                scores = self.predictOnBatch(batch)
+                species_max_confidence = np.argmax(scores[0, :])
+
+                all_boxes.append(
+                    raw_bbox
+                )
+                all_scores.append(
+                    float(scores[0][species_max_confidence])
+                )
+                all_classes.append(
+                    species_max_confidence
+                )
+
+        print({"bboxes": all_boxes, "scores": all_scores, "classes": all_classes})
 
         return {"bboxes": all_boxes, "scores": all_scores, "classes": all_classes}

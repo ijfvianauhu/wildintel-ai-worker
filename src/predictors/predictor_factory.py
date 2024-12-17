@@ -32,8 +32,7 @@ class AIPredictorFactory:
             )
         elif predictor_class == "DeepFauneClassificationPredictor":
             return DeepFauneClassificationPredictor(
-                model_file_path,
-                # TODO: przekazywanie bboxa
+                model_file_path
             )
         elif predictor_class == "Yolov5Predictor":
             return Yolov5Predictor(
