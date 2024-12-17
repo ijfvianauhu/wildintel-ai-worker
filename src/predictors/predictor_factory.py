@@ -29,7 +29,6 @@ class AIPredictorFactory:
                 # 640px was mentioned in the DeepFaune paper
                 # image_size=model_config.get("image_size", 640),
                 image_size=model_config.get("image_size", 960),
-
             )
         elif predictor_class == "DeepFauneClassificationPredictor":
             return DeepFauneClassificationPredictor(

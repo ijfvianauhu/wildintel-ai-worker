@@ -1,8 +1,11 @@
 import math
 import time
 
+from typing import Tuple
+
 import numpy as np
 import cv2
+from PIL import Image
 
 import torch
 import torchvision
@@ -301,3 +304,64 @@ def non_max_suppression(
             break  # time limit exceeded
 
     return output
+
+
+def trapper2yolo_bbox(
+        trapper_bbox: Tuple[float, float, float, float], precision: int = 5
+) -> Tuple[float, float, float, float]:
+    """
+    Converts a bounding box from the Trapper format (x,y,w,h) to the YOLO format (center_x, center_y, w, h).
+    Args:
+        trapper_bbox: bounding box in the Trapper format (x,y,w,h)
+        precision: number of decimal places to round to
+    Returns: bounding box in the YOLO format
+    """
+    assert len(trapper_bbox) == 4, "Bbox size should have only 4 coordinates."
+
+    x, y, w, h = trapper_bbox
+
+    center_x = round(x + w / 2, precision)
+    center_y = round(y + h / 2, precision)
+
+    w = round(w, precision)
+    h = round(h, precision)
+
+    return center_x, center_y, w, h
+
+
+def yolo2pixels_bbox(image, yolo_bbox):
+    h, w = image.shape[:2]
+
+    x_center, y_center = int(float(yolo_bbox[0]) * w), int(float(yolo_bbox[1]) * h)
+    box_width, box_height = int(float(yolo_bbox[2]) * w), int(float(yolo_bbox[3]) * h)
+
+    x_min = int(x_center - (box_width / 2))
+    y_min = int(y_center - (box_height / 2))
+
+    return x_min, y_min, x_min + box_width, y_min + box_height
+
+
+def crop_square_cv_to_pil(imagecv, box):
+    x1, y1, x2, y2 = box
+    x_size = x2 - x1
+    y_size = y2 - y1
+
+    if x_size > y_size:
+        y1 = y1 - int((x_size - y_size) / 2)
+        y2 = y2 + int((x_size - y_size) / 2)
+
+    if y_size > x_size:
+        x1 = x1 - int((y_size - x_size) / 2)
+        x2 = x2 + int((y_size - x_size) / 2)
+
+    height, width, _ = imagecv.shape
+
+    cropped_image_cv = imagecv[
+        max(0,int(y1)):min(int(y2),height),
+        max(0,int(x1)):min(int(x2),width)
+    ]
+
+    # converted to PIL BGR image
+    cropped_image = Image.fromarray(cropped_image_cv[:,:,(2,1,0)])
+
+    return cropped_image
