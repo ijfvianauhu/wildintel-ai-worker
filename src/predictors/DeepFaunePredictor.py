@@ -56,7 +56,14 @@ class DeepFauneDetectionPredictor(AIPredictor):
         return {"bboxes": all_boxes, "scores": all_scores, "classes": all_classes}
 
 
-class DeepFauneSpeciesModel(nn.Module):
+class DeepFauneBackboneModel(nn.Module):
+    """
+    DeepFaune backbone model
+
+    This class is implementing Model class from official DF repository
+    https://plmlab.math.cnrs.fr/deepfaune/software/-/blob/master/classifTools.py#L87-142
+    """
+
     BACKBONE = "vit_large_patch14_dinov2.lvd142m"
     CROP_SIZE = 182
 
@@ -70,71 +77,85 @@ class DeepFauneSpeciesModel(nn.Module):
 
     def __init__(self):
         """
-        Constructor of model classifier
+        Constructor of classifier model
         """
         super().__init__()
 
         self.base_model = timm.create_model(
             self.BACKBONE,
             pretrained=False,
-            num_classes=len(self.txt_animalclasses['en']),
+            num_classes=len(self.txt_animalclasses["en"]),
             dynamic_img_size=True
         )
         self.backbone = self.BACKBONE
-        self.nbclasses = len(self.txt_animalclasses['en'])
+        self.nb_classes = len(self.txt_animalclasses["en"])
+
+        self.device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
     def forward(self, input):
         x = self.base_model(input)
         return x
 
-    def predict(self, data, withsoftmax=True):
+    def predict(self, data, with_softmax=True):
         """
         Predict on test DataLoader
         :param test_loader: test dataloader: torch.utils.data.DataLoader
         :return: numpy array of predictions without soft max
         """
         self.eval()
-        device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-        self.to(device)
+
+        self.to(self.device)
+
         total_output = []
+
         with torch.no_grad():
-            x = data.to(device)
-            if withsoftmax:
+            x = data.to(self.device)
+
+            if with_softmax:
                 output = self.forward(x).softmax(dim=1)
             else:
                 output = self.forward(x)
+
             total_output += output.tolist()
 
         return np.array(total_output)
 
-    def loadWeights(self, path):
+    def load_weights(self, path):
         """
         :param path: path of .pt save of model
         """
-        device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-
         try:
-            params = torch.load(path, map_location=device)
-            args = params['args']
-            if self.nbclasses != args['num_classes']:
-                raise Exception("You load a model ({}) that does not have the same number of class"
-                                "({})".format(args['num_classes'], self.nbclasses))
-            self.backbone = args['backbone']
-            self.nbclasses = args['num_classes']
-            self.load_state_dict(params['state_dict'])
+            params = torch.load(path, map_location=self.device)
+
+            args = params["args"]
+            num_classes = args.get("num_classes", 0)
+
+            if self.nb_classes != num_classes:
+                raise Exception(
+                    f"[DeepFaune] You load a model ({num_classes})"
+                    f" that does not have the same number of class ({self.nb_classes})"
+                )
+            self.backbone = args["backbone"]
+            self.nb_classes = num_classes
+            self.load_state_dict(params["state_dict"])
         except Exception as e:
-            print("Can't load checkpoint model because :\n\n " + str(e), file=sys.stderr)
+            print(f"[DeepFaune] Can't load checkpoint model because: {str(e)}")
             raise e
 
 
 class DeepFauneClassificationPredictor(AIPredictor):
-    MODEL_FILE_EXTENSION = ".pt"
+    """
+    DeepFaune species classifier v1.2
+
+    This class is implementing Classifier class from official DF repository
+    https://plmlab.math.cnrs.fr/deepfaune/software/-/blob/master/classifTools.py#L64-80
+    """
 
     CROP_SIZE = 182
 
     def __init__(self, weights_path):
-        self.model = DeepFauneSpeciesModel()
-        self.model.loadWeights(weights_path)
+        self.model = DeepFauneBackboneModel()
+        self.model.load_weights(weights_path)
 
         self.transforms = transforms.Compose([
             transforms.Resize(
@@ -150,65 +171,51 @@ class DeepFauneClassificationPredictor(AIPredictor):
             )
         ])
 
-    def predictOnBatch(self, batchtensor, withsoftmax=True):
-        return self.model.predict(batchtensor, withsoftmax)
+    def predict_on_batch(self, batch_tensor, with_softmax=True):
+        return self.model.predict(batch_tensor, with_softmax)
 
-    def preprocessImage(self, croppedimage):
-        preprocess_image = self.transforms(croppedimage)
+    def preprocess_image(self, cropped_image):
+        preprocess_image = self.transforms(cropped_image)
 
         return preprocess_image.unsqueeze(dim=0)
 
     def predict(self, image_matrix: np.array, detected_objects: Optional[List[dict]] = None) -> dict:
+        """
+        DeepFaune species model predict animal class for each individual crop
+        """
+
         all_boxes = []
         all_scores = []
         all_classes = []
 
-        print(f'[DEBUG] Klasyfikacja na CROPACH')
-        print(f'[DEBUG] detected_objects | {detected_objects}')
-        print(f'[DEBUG] Klasyfikacja na CROPACH')
-
-        if not detected_objects:
-            raise NotImplementedError("DeepFaune classifier expect to have bboxes")
-        else:
+        if detected_objects:
             for sample in detected_objects:
-                raw_bbox = sample["bboxes"][0]
+                trapper_bbox = sample["bboxes"][0]
 
-                # Convert Trapper bbox to YOLO bbox
-                yolo_bbox = trapper2yolo_bbox(raw_bbox)
+                # Convert Trapper bbox to YOLO bbox format
+                yolo_bbox = trapper2yolo_bbox(trapper_bbox)
 
-                # cropped_img = self.cropSquareCVtoPIL(image_matrix, raw_bbox)
-                # Convert YOLO bbox to pixels
-                pixels_bbox = yolo2pixels_bbox(
-                    image_matrix,
-                    yolo_bbox
-                )
+                # Convert YOLO bbox format to pixels
+                pixels_bbox = yolo2pixels_bbox(image_matrix, yolo_bbox)
 
+                # Convert pixels to Trapper bbox
                 w0 = pixels_bbox[1] / image_matrix.shape[0]
                 w1 = pixels_bbox[0] / image_matrix.shape[1]
                 w2 = pixels_bbox[3] / image_matrix.shape[0]
                 w4 = pixels_bbox[2] / image_matrix.shape[1]
+                new_trapper_bbox = [w0, w1, w2, w4]
 
                 # Crop image as square based on pixels
-                crop_image = crop_square_cv_to_pil(
-                    image_matrix,
-                    pixels_bbox
-                )
+                cropped_image = crop_square_cv_to_pil(image_matrix, pixels_bbox)
 
-                batch = self.preprocessImage(crop_image)
-                scores = self.predictOnBatch(batch)
+                batch_tensor = self.preprocess_image(cropped_image)
+                scores = self.predict_on_batch(batch_tensor)
                 species_max_confidence = np.argmax(scores[0, :])
 
-                # TODO: bez bboxów, bo w Trapperze będą użyte te z detekcji
-                all_boxes.append(
-                    [w0, w1, w2, w4]
-                )
-                all_scores.append(
-                    float(scores[0][species_max_confidence])
-                )
-                all_classes.append(
-                    species_max_confidence
-                )
-
-        print({"bboxes": all_boxes, "scores": all_scores, "classes": all_classes})
+                all_boxes.append(new_trapper_bbox)
+                all_scores.append(float(scores[0][species_max_confidence]))
+                all_classes.append(species_max_confidence)
+        else:
+            raise NotImplementedError("[DeepFaune] Classifier expect to work with bboxes")
 
         return {"bboxes": all_boxes, "scores": all_scores, "classes": all_classes}
