@@ -1,5 +1,5 @@
 # FROM nvidia/cuda:11.1.1-runtime-ubuntu20.04 as base
-FROM pytorch/pytorch:2.4.1-cuda12.4-cudnn9-runtime
+FROM pytorch/pytorch:2.5.1-cuda12.4-cudnn9-runtime
 
 ARG DEBIAN_FRONTEND=noninteractive
 
