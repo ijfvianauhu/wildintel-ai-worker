@@ -20,6 +20,13 @@ from PIL import Image
 
 
 class DeepFauneDetectionPredictor(AIPredictor):
+    """
+    DeepFaune object detection v1.1
+
+    This class is implementing Detector class from official DF repository
+    https://plmlab.math.cnrs.fr/deepfaune/software/-/blob/master/detectTools.py?#L48-86
+    """
+
     MODEL_FILE_EXTENSION = ".pt"
     CONFIDENCE_THRESHOLD: float = 0.25
     IOU_THRESHOLD: float = 0.7
@@ -30,6 +37,10 @@ class DeepFauneDetectionPredictor(AIPredictor):
         self.image_size = image_size
 
     def predict(self, image_matrix: np.array) -> dict:
+        """
+        YOLO-based DeepFaune object detection model predict objects classes
+        """
+
         all_boxes = []
         all_scores = []
         all_classes = []
@@ -190,31 +201,35 @@ class DeepFauneClassificationPredictor(AIPredictor):
 
         if detected_objects:
             for sample in detected_objects:
-                trapper_bbox = sample["bboxes"][0]
+                # Empty bboxes is possible when human or vehicle was detected
+                # by detection step or the image is empty
+                trapper_bbox = sample.get("bboxes", None)
+                if trapper_bbox:
+                    trapper_bbox = trapper_bbox[0]
 
-                # Convert Trapper bbox to YOLO bbox format
-                yolo_bbox = trapper2yolo_bbox(trapper_bbox)
+                    # Convert Trapper bbox to YOLO bbox format
+                    yolo_bbox = trapper2yolo_bbox(trapper_bbox)
 
-                # Convert YOLO bbox format to pixels
-                pixels_bbox = yolo2pixels_bbox(image_matrix, yolo_bbox)
+                    # Convert YOLO bbox format to pixels
+                    pixels_bbox = yolo2pixels_bbox(image_matrix, yolo_bbox)
 
-                # Convert pixels to Trapper bbox
-                w0 = pixels_bbox[1] / image_matrix.shape[0]
-                w1 = pixels_bbox[0] / image_matrix.shape[1]
-                w2 = pixels_bbox[3] / image_matrix.shape[0]
-                w4 = pixels_bbox[2] / image_matrix.shape[1]
-                new_trapper_bbox = [w0, w1, w2, w4]
+                    # Convert pixels to Trapper bbox
+                    w0 = pixels_bbox[1] / image_matrix.shape[0]
+                    w1 = pixels_bbox[0] / image_matrix.shape[1]
+                    w2 = pixels_bbox[3] / image_matrix.shape[0]
+                    w4 = pixels_bbox[2] / image_matrix.shape[1]
+                    new_trapper_bbox = [w0, w1, w2, w4]
 
-                # Crop image as square based on pixels
-                cropped_image = crop_square_cv_to_pil(image_matrix, pixels_bbox)
+                    # Crop image as square based on pixels
+                    cropped_image = crop_square_cv_to_pil(image_matrix, pixels_bbox)
 
-                batch_tensor = self.preprocess_image(cropped_image)
-                scores = self.predict_on_batch(batch_tensor)
-                species_max_confidence = np.argmax(scores[0, :])
+                    batch_tensor = self.preprocess_image(cropped_image)
+                    scores = self.predict_on_batch(batch_tensor)
+                    species_max_confidence = np.argmax(scores[0, :])
 
-                all_boxes.append(new_trapper_bbox)
-                all_scores.append(float(scores[0][species_max_confidence]))
-                all_classes.append(species_max_confidence)
+                    all_boxes.append(new_trapper_bbox)
+                    all_scores.append(float(scores[0][species_max_confidence]))
+                    all_classes.append(species_max_confidence)
         else:
             raise NotImplementedError("[DeepFaune] Classifier expect to work with bboxes")
 
