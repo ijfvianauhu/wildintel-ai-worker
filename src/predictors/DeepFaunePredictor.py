@@ -28,7 +28,7 @@ class DeepFauneDetectionPredictor(AIPredictor):
     """
 
     MODEL_FILE_EXTENSION = ".pt"
-    CONFIDENCE_THRESHOLD: float = 0.25
+    CONFIDENCE_THRESHOLD: float = 0.4 # TODO: need to be verified with DF creators
     IOU_THRESHOLD: float = 0.7
     AGNOSTIC_NMS: bool = True
 
@@ -78,13 +78,9 @@ class DeepFauneBackboneModel(nn.Module):
     BACKBONE = "vit_large_patch14_dinov2.lvd142m"
     CROP_SIZE = 182
 
-    txt_animalclasses = {
-        "en": [
-            "badger", "ibex", "beaver", "red deer", "chamois", "cat", "goat", "roe deer", "dog", "fallow deer",
-            "squirrel", "equid", "genet", "hedgehog", "lagomorph", "wolf", "otter", "lynx", "marmot", "micromammal",
-            "mouflon", "sheep", "mustelid", "bird", "bear", "nutria", "raccoon", "fox", "wild boar", "cow"
-        ],
-    }
+    # Number of unique animal species classes
+    # In DF the value is represented by "txt_animalclasses" dict
+    NUM_CLASSES = 30
 
     def __init__(self):
         """
@@ -95,11 +91,11 @@ class DeepFauneBackboneModel(nn.Module):
         self.base_model = timm.create_model(
             self.BACKBONE,
             pretrained=False,
-            num_classes=len(self.txt_animalclasses["en"]),
+            num_classes=self.NUM_CLASSES,
             dynamic_img_size=True
         )
         self.backbone = self.BACKBONE
-        self.nb_classes = len(self.txt_animalclasses["en"])
+
 
         self.device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
@@ -141,13 +137,12 @@ class DeepFauneBackboneModel(nn.Module):
             args = params["args"]
             num_classes = args.get("num_classes", 0)
 
-            if self.nb_classes != num_classes:
+            if self.NUM_CLASSES != num_classes:
                 raise Exception(
                     f"[DeepFaune] You load a model ({num_classes})"
-                    f" that does not have the same number of class ({self.nb_classes})"
+                    f" that does not have the same number of class ({self.NUM_CLASSES})"
                 )
             self.backbone = args["backbone"]
-            self.nb_classes = num_classes
             self.load_state_dict(params["state_dict"])
         except Exception as e:
             print(f"[DeepFaune] Can't load checkpoint model because: {str(e)}")
