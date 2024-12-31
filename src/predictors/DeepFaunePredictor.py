@@ -76,26 +76,24 @@ class DeepFauneBackboneModel(nn.Module):
     """
 
     BACKBONE = "vit_large_patch14_dinov2.lvd142m"
-    CROP_SIZE = 182
 
-    # Number of unique animal species classes
-    # In DF the value is represented by "txt_animalclasses" dict
-    NUM_CLASSES = 30
-
-    def __init__(self):
+    def __init__(self, num_classes: int):
         """
         Constructor of classifier model
         """
         super().__init__()
 
+        # Number of unique animal species classes
+        # In DF the value is represented by "txt_animalclasses" dict
+        self.num_classes = num_classes
+
         self.base_model = timm.create_model(
             self.BACKBONE,
             pretrained=False,
-            num_classes=self.NUM_CLASSES,
+            num_classes=self.num_classes,
             dynamic_img_size=True
         )
         self.backbone = self.BACKBONE
-
 
         self.device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
@@ -137,10 +135,10 @@ class DeepFauneBackboneModel(nn.Module):
             args = params["args"]
             num_classes = args.get("num_classes", 0)
 
-            if self.NUM_CLASSES != num_classes:
+            if self.num_classes != num_classes:
                 raise Exception(
                     f"[DeepFaune] You load a model ({num_classes})"
-                    f" that does not have the same number of class ({self.NUM_CLASSES})"
+                    f" that does not have the same number of class ({self.num_classes})"
                 )
             self.backbone = args["backbone"]
             self.load_state_dict(params["state_dict"])
@@ -157,15 +155,15 @@ class DeepFauneClassificationPredictor(AIPredictor):
     https://plmlab.math.cnrs.fr/deepfaune/software/-/blob/master/classifTools.py#L64-80
     """
 
-    CROP_SIZE = 182
-
-    def __init__(self, weights_path):
-        self.model = DeepFauneBackboneModel()
+    def __init__(self, weights_path, num_classes: int, crop_size: int):
+        self.model = DeepFauneBackboneModel(
+            num_classes=num_classes
+        )
         self.model.load_weights(weights_path)
 
         self.transforms = transforms.Compose([
             transforms.Resize(
-                size=(self.CROP_SIZE, self.CROP_SIZE),
+                size=(crop_size, crop_size),
                 interpolation=InterpolationMode.BICUBIC,
                 max_size=None,
                 antialias=None
