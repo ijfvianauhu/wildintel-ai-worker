@@ -28,6 +28,10 @@ services:
       restart: unless-stopped
       tty: true
       user: "1000:1000"
+      expose:
+        - 8888
+      ports:
+        - "8888:8888"
       volumes:
         - trapperai_runtimes_model_cache:/model_cache
 

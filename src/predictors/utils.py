@@ -1,8 +1,11 @@
 import math
 import time
 
+from typing import Tuple
+
 import numpy as np
 import cv2
+from PIL import Image
 
 import torch
 import torchvision
@@ -172,27 +175,6 @@ def box_iou(box1, box2, eps=1e-7):
     return inter / (box_area(box1.T)[:, None] + box_area(box2.T) - inter + eps)
 
 
-def box_iou(box1, box2, eps=1e-7):
-    # https://github.com/pytorch/vision/blob/master/torchvision/ops/boxes.py
-    """
-    Return intersection-over-union (Jaccard index) of boxes.
-    Both sets of boxes are expected to be in (x1, y1, x2, y2) format.
-    Arguments:
-        box1 (Tensor[N, 4])
-        box2 (Tensor[M, 4])
-    Returns:
-        iou (Tensor[N, M]): the NxM matrix containing the pairwise
-            IoU values for every element in boxes1 and boxes2
-    """
-
-    # inter(N,M) = (rb(N,M,2) - lt(N,M,2)).clamp(0).prod(2)
-    (a1, a2), (b1, b2) = box1[:, None].chunk(2, 2), box2.chunk(2, 1)
-    inter = (torch.min(a2, b2) - torch.max(a1, b1)).clamp(0).prod(2)
-
-    # IoU = inter / (area1 + area2 - inter)
-    return inter / (box_area(box1.T)[:, None] + box_area(box2.T) - inter + eps)
-
-
 def non_max_suppression(
     prediction,
     conf_thres=0.25,
@@ -301,3 +283,78 @@ def non_max_suppression(
             break  # time limit exceeded
 
     return output
+
+
+def trapper2yolo_bbox(
+    trapper_bbox: Tuple[float, float, float, float], precision: int = 5
+) -> Tuple[float, float, float, float]:
+    """
+    Converts a bounding box from the Trapper format (x,y,w,h) to the YOLO format (center_x, center_y, w, h).
+    Args:
+        trapper_bbox: bounding box in the Trapper format (x,y,w,h)
+        precision: number of decimal places to round to
+    Returns: bounding box in the YOLO format
+    """
+    assert len(trapper_bbox) == 4, "Bbox size should have only 4 coordinates."
+
+    x, y, w, h = trapper_bbox
+
+    center_x = round(x + w / 2, precision)
+    center_y = round(y + h / 2, precision)
+
+    w = round(w, precision)
+    h = round(h, precision)
+
+    return center_x, center_y, w, h
+
+
+def yolo2pixels_bbox(
+    image_matrix: np.array,
+    yolo_bbox: Tuple[float, float, float, float]
+) -> Tuple[int, int, int, int]:
+    """
+    Function for transforming YOLO bbox to pixel coordinates.
+    """
+
+    h, w = image_matrix.shape[:2]
+
+    x_center, y_center = int(float(yolo_bbox[0]) * w), int(float(yolo_bbox[1]) * h)
+    box_width, box_height = int(float(yolo_bbox[2]) * w), int(float(yolo_bbox[3]) * h)
+
+    x_min = int(x_center - (box_width / 2))
+    y_min = int(y_center - (box_height / 2))
+
+    return x_min, y_min, x_min + box_width, y_min + box_height
+
+
+def crop_square_cv_to_pil(
+    image_matrix: np.array,
+    box: Tuple[int, int, int, int]
+) -> Image.Image:
+    """
+    Function for image cropping return a new Image.
+    """
+
+    x1, y1, x2, y2 = box
+    x_size = x2 - x1
+    y_size = y2 - y1
+
+    if x_size > y_size:
+        y1 = y1 - int((x_size - y_size) / 2)
+        y2 = y2 + int((x_size - y_size) / 2)
+
+    if y_size > x_size:
+        x1 = x1 - int((y_size - x_size) / 2)
+        x2 = x2 + int((y_size - x_size) / 2)
+
+    height, width, _ = image_matrix.shape
+
+    cropped_image_cv = image_matrix[
+        max(0, int(y1)):min(int(y2), height),
+        max(0, int(x1)):min(int(x2), width)
+    ]
+
+    # Convert to PIL BGR image
+    cropped_image = Image.fromarray(cropped_image_cv[:,:,(2, 1, 0)])
+
+    return cropped_image

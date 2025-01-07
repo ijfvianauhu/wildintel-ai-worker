@@ -90,6 +90,7 @@ class StatusDto(GenericModel, Generic[StatusT]):
 
 class ResourceInfo(BaseModel):
     id: str
+    detected_objects: str
     status: StatusDto[ResourceProcessingStatus]
     stage: StatusDto[ResourceProcessingStage]
 
@@ -432,7 +433,26 @@ class RunBatchPrediction(Task):
             log.info("Resource image fetched", resource_id=resource.id)
 
             log.info("Running prediction", resource_id=resource.id)
-            bboxes = predictor.predict(image)
+
+            log.info(f"[DEBUG] RunBatchPrediction detected_objects: {resource.detected_objects}")
+            try:
+                detected_objects = json.loads(resource.detected_objects)
+                # Species classification with bboxes (crop-based approach)
+                if detected_objects:
+                    bboxes = predictor.predict(
+                        image,
+                        detected_objects=detected_objects
+                    )
+                    log.info(f"[DEBUG] RunBatchPrediction Crop-based approach")
+                # Object detection or Species classification without bboxes (native image)
+                else:
+                    bboxes = predictor.predict(image)
+                    log.info(f"[DEBUG] RunBatchPrediction Native approach")
+            except json.JSONDecodeError:
+                # In the case when detected objects can not be parsed from JSON use
+                # Object detection or Species classification without bboxes (native image)
+                bboxes = predictor.predict(image)
+                log.info(f"[DEBUG] RunBatchPrediction Native approach after exception")
 
             result = ResourceProcessingResult(
                 id=resource.id, predictions=Predictions.parse_obj(bboxes)
