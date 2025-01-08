@@ -3,6 +3,7 @@ from click import Path
 from .Yolov5Predictor import Yolov5Predictor
 
 from .MegaDetectorV5Predictor import MegaDetectorV5Predictor
+from .MegaDetectorV6Predictor import MegaDetectorV6Predictor
 from .Yolov8Predictor import (
     Yolov8Predictor,
 )
@@ -22,6 +23,11 @@ class AIPredictorFactory:
                 use_cpu=False,
                 probability_threshold=model_config.get("probability_threshold", 0.1),
                 swap_bgr=model_config.get("swap_bgr", False),
+            )
+        elif predictor_class == "MegaDetectorV6Predictor":
+            return MegaDetectorV6Predictor(
+                model_file_path,
+                image_size=model_config.get("image_size", 640),
             )
         elif predictor_class == "DeepFauneDetectionPredictor":
             return DeepFauneDetectionPredictor(

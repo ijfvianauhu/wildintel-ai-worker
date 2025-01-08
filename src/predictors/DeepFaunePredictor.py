@@ -28,7 +28,7 @@ class DeepFauneDetectionPredictor(AIPredictor):
     """
 
     MODEL_FILE_EXTENSION = ".pt"
-    CONFIDENCE_THRESHOLD: float = 0.4 # TODO: need to be verified with DF creators
+    CONFIDENCE_THRESHOLD: float = 0.6
     IOU_THRESHOLD: float = 0.7
     AGNOSTIC_NMS: bool = True
 
