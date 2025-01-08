@@ -1,3 +1,10 @@
+### 08.01.2025
+
+* Added support for MegaDetector V6 model:
+  * animal, people and vehicule detection via [MegaDetectroV6-Ultralytics-YoloV9-Compact (yolov9c)](https://github.com/microsoft/CameraTraps/blob/main/PytorchWildlife/models/detection/ultralytics_based/megadetectorv6.py#L34);
+* Upgraded venv (ultralytics);
+
+
 ### 23.12.2024
 
 * Added support for DeepFaune AI models:
