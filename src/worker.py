@@ -17,7 +17,15 @@ import requests
 
 from urllib.parse import urljoin
 
-from tenacity import before_log, retry, stop_after_attempt, wait_fixed, RetryError
+from tenacity import (
+    before_log,
+    retry,
+    retry_if_exception_type,
+    retry_if_not_exception_type,
+    stop_after_attempt,
+    wait_fixed,
+    RetryError,
+)
 from api_models import (
     DetectedObjects,
     ModelInfo,
@@ -25,6 +33,7 @@ from api_models import (
     ProcesingStatus,
     ProcessingStage,
     ResourceBatch,
+    ResourceInfo,
     ResourceProcessingResult,
     ResourceProcessingResultList,
     ResourceProcessingStatus,
@@ -186,6 +195,11 @@ class TrapperAIClient:
         data = self._get(f"/api/resource_batches/{batch_id}/")
         return ResourceBatch.parse_obj(data)
 
+    @retry(
+        stop=stop_after_attempt(5),
+        wait=wait_fixed(1),
+        before=before_log(logger, logging.INFO),
+    )
     def fetch_resource_to_file(self, resource_id: str, file_path: Path):
         response = self._get(
             f"/api/resources/{resource_id}/image/",
@@ -372,59 +386,91 @@ class RunBatchPrediction(Task):
             if resource.status.value != ResourceProcessingStatus.IN_PROGRESS:
                 log.warning("Invalid resource state, skipping", resource_id=resource.id)
 
-            resource_results = []
-            detected_objects = DetectedObjects()
-            tracker = sv.ByteTrack()
-            with tempfile.TemporaryDirectory() as tmp_dir:
-                tmp_file = Path(tmp_dir) / f"{resource.id}.bin"
-                log.info("Fetching resource image", resource_id=resource.id)
-                client.fetch_resource_to_file(resource.id, tmp_file)
-                log.info("Resource image fetched", resource_id=resource.id)
+            try:
+                result = self.process_resource(resource, predictor, client, log)
+                log.info(
+                    "Prediction for resource finished",
+                    resource_no=i + 1,
+                    batch_size=len(batch.resources),
+                    result=result,
+                )
+            except RetryError as e:
+                log.error(
+                    "RetryError", exc=e, resource_id=resource.id, resource_no=i + 1
+                )
+                err_str = str(e.last_attempt.result())
+                result = ResourceProcessingResult(id=resource.id, errors=[err_str])
+            except Exception as e:
+                log.error(
+                    "Error during resource processing",
+                    exc=e,
+                    resource_id=resource.id,
+                    resource_no=i + 1,
+                )
+                result = ResourceProcessingResult(id=resource.id, errors=[str(e)])
 
-                vid = cv2.VideoCapture(str(tmp_file))
-                frames = int(vid.get(cv2.CAP_PROP_FRAME_COUNT))
-                log.info("Frames", frames=frames)
-                current_frame = 0
-                while True:
-                    ret, frame = vid.read()
-                    if not ret:
-                        break
-                    current_frame += 1
-                    log.info("Frame", frame_no=current_frame, frames=frames)
-                    detected_objects.set_frame(current_frame)
-
-                    predictions = predictor.predict(frame)
-                    predictions = remove_zero_area_bboxes(predictions)
-                    detections = trapperai_results_to_supervision(predictions)
-                    detections = tracker.update_with_detections(detections)
-                    detected_objects.update_detections(detections)
-
-                    resource_results.append(predictions)
-
-            first_frame = resource_results[0]
-
-            predictions = Predictions(
-                bboxes=first_frame["bboxes"],
-                scores=first_frame["scores"],
-                classes=first_frame["classes"],
-                detected_objects=detected_objects.get_objects(),
-            )
-
-            result = ResourceProcessingResult(id=resource.id, predictions=predictions)
             results.append(result)
-
-            log.info(
-                "Prediction for resource finished",
-                resource_no=i + 1,
-                batch_size=len(batch.resources),
-                result=result,
-            )
 
         log.info("Saving processing results")
         client.save_batch_results(batch.id, results)
         client.update_batch_processing_stage(batch_id, ProcessingStage.FINISHED)
 
         log.info("Batch processing finished")
+
+    @retry(
+        stop=stop_after_attempt(5),
+        wait=wait_fixed(1),
+        before=before_log(logger, logging.INFO),
+        retry=retry_if_not_exception_type(RetryError),
+    )
+    def process_resource(
+        self,
+        resource: ResourceInfo,
+        predictor: AIPredictor,
+        client: TrapperAIClient,
+        log: structlog.BoundLogger,
+    ):
+        resource_results = []
+        detected_objects = DetectedObjects()
+        tracker = sv.ByteTrack()
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            tmp_file = Path(tmp_dir) / f"{resource.id}.bin"
+            log.info("Fetching resource image", resource_id=resource.id)
+            client.fetch_resource_to_file(resource.id, tmp_file)
+            log.info("Resource image fetched", resource_id=resource.id)
+
+            vid = cv2.VideoCapture(str(tmp_file))
+            frames = int(vid.get(cv2.CAP_PROP_FRAME_COUNT))
+            log.info("Frames", frames=frames)
+            current_frame = 0
+            while True:
+                ret, frame = vid.read()
+                if not ret:
+                    break
+                current_frame += 1
+                log.info("Frame", frame_no=current_frame, frames=frames)
+                detected_objects.set_frame(current_frame)
+
+                predictions = predictor.predict(frame)
+                predictions = remove_zero_area_bboxes(predictions)
+                detections = trapperai_results_to_supervision(predictions)
+                detections = tracker.update_with_detections(detections)
+                detected_objects.update_detections(detections)
+
+                resource_results.append(predictions)
+
+        first_frame = resource_results[0]
+
+        predictions = Predictions(
+            bboxes=first_frame["bboxes"],
+            scores=first_frame["scores"],
+            classes=first_frame["classes"],
+            detected_objects=detected_objects.get_objects(),
+        )
+
+        result = ResourceProcessingResult(id=resource.id, predictions=predictions)
+
+        return result
 
     def run(self, batch_id: str):
         try:
