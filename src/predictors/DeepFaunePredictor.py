@@ -224,6 +224,7 @@ class DeepFauneClassificationPredictor(AIPredictor):
                     all_scores.append(float(scores[0][species_max_confidence]))
                     all_classes.append(species_max_confidence)
         else:
-            raise NotImplementedError("[DeepFaune] Classifier expect to work with bboxes")
+            # raise NotImplementedError("[DeepFaune] Classifier expect to work with bboxes")
+            print("[DeepFaune] Classifier expect to work with bboxes")
 
         return {"bboxes": all_boxes, "scores": all_scores, "classes": all_classes}
