@@ -1,3 +1,10 @@
+### 04.03.2025
+
+* Added support for newer DeepFaune AI model:
+  * animal species classification via [deepfaune-vit_large_patch14_dinov2.lvd142m.v3.pt](https://pbil.univ-lyon1.fr/software/download/deepfaune/v1.3/);
+* Upgraded venv (ultralytics);
+
+
 ### 08.01.2025
 
 * Added support for MegaDetector V6 model:
@@ -13,3 +20,4 @@
 * Added support for optional image cropping before species model execution;
 * Upgraded `Dockerfile` (image from `nvidia/cuda` to `pytorch/pytorch`) and `docker-compose.gpu`;
 * Upgraded venv (ultralytics, timm, torch, dill, yolov5);
+* 
