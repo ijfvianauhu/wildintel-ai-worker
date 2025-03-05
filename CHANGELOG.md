@@ -20,4 +20,3 @@
 * Added support for optional image cropping before species model execution;
 * Upgraded `Dockerfile` (image from `nvidia/cuda` to `pytorch/pytorch`) and `docker-compose.gpu`;
 * Upgraded venv (ultralytics, timm, torch, dill, yolov5);
-* 
