@@ -57,6 +57,7 @@ class StatusDto(GenericModel, Generic[StatusT]):
 
 class ResourceInfo(BaseModel):
     id: str
+    detected_objects: str | None  # JSON string
     status: StatusDto[ResourceProcessingStatus]
     stage: StatusDto[ResourceProcessingStage]
 

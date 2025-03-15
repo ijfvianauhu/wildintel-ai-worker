@@ -1,9 +1,5 @@
 from predictors.base import AIPredictor
-from predictors.utils import (
-    trapper2yolo_bbox,
-    yolo2pixels_bbox,
-    crop_square_cv_to_pil
-)
+from predictors.utils import trapper2yolo_bbox, yolo2pixels_bbox, crop_square_cv_to_pil
 
 import numpy as np
 from ultralytics import YOLO
@@ -91,7 +87,7 @@ class DeepFauneBackboneModel(nn.Module):
             self.BACKBONE,
             pretrained=False,
             num_classes=self.num_classes,
-            dynamic_img_size=True
+            dynamic_img_size=True,
         )
         self.backbone = self.BACKBONE
 
@@ -156,24 +152,24 @@ class DeepFauneClassificationPredictor(AIPredictor):
     """
 
     def __init__(self, weights_path, num_classes: int, crop_size: int):
-        self.model = DeepFauneBackboneModel(
-            num_classes=num_classes
-        )
+        self.model = DeepFauneBackboneModel(num_classes=num_classes)
         self.model.load_weights(weights_path)
 
-        self.transforms = transforms.Compose([
-            transforms.Resize(
-                size=(crop_size, crop_size),
-                interpolation=InterpolationMode.BICUBIC,
-                max_size=None,
-                antialias=None
-            ),
-            transforms.ToTensor(),
-            transforms.Normalize(
-                mean=tensor([0.4850, 0.4560, 0.4060]),
-                std=tensor([0.2290, 0.2240, 0.2250])
-            )
-        ])
+        self.transforms = transforms.Compose(
+            [
+                transforms.Resize(
+                    size=(crop_size, crop_size),
+                    interpolation=InterpolationMode.BICUBIC,
+                    max_size=None,
+                    antialias=None,
+                ),
+                transforms.ToTensor(),
+                transforms.Normalize(
+                    mean=tensor([0.4850, 0.4560, 0.4060]),
+                    std=tensor([0.2290, 0.2240, 0.2250]),
+                ),
+            ]
+        )
 
     def predict_on_batch(self, batch_tensor, with_softmax=True):
         return self.model.predict(batch_tensor, with_softmax)
@@ -183,7 +179,9 @@ class DeepFauneClassificationPredictor(AIPredictor):
 
         return preprocess_image.unsqueeze(dim=0)
 
-    def predict(self, image_matrix: np.array, detected_objects: Optional[List[dict]] = None) -> dict:
+    def predict_with_existing_objects(
+        self, image_matrix: np.array, detected_objects: Optional[List[float]] = None
+    ) -> dict:
         """
         DeepFaune species model predict animal class for each individual crop
         """
@@ -193,13 +191,10 @@ class DeepFauneClassificationPredictor(AIPredictor):
         all_classes = []
 
         if detected_objects:
-            for sample in detected_objects:
+            for trapper_bbox in detected_objects:
                 # Empty bboxes is possible when human or vehicle was detected
                 # by detection step or the image is empty
-                trapper_bbox = sample.get("bboxes", None)
                 if trapper_bbox:
-                    trapper_bbox = trapper_bbox[0]
-
                     # Convert Trapper bbox to YOLO bbox format
                     yolo_bbox = trapper2yolo_bbox(trapper_bbox)
 
@@ -226,5 +221,6 @@ class DeepFauneClassificationPredictor(AIPredictor):
         else:
             # raise NotImplementedError("[DeepFaune] Classifier expect to work with bboxes")
             print("[DeepFaune] Classifier expect to work with bboxes")
+            return {"bboxes": [], "scores": [], "classes": []}
 
         return {"bboxes": all_boxes, "scores": all_scores, "classes": all_classes}

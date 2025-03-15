@@ -1,9 +1,5 @@
 from predictors.base import AIPredictor
-from predictors.utils import (
-    trapper2yolo_bbox,
-    yolo2pixels_bbox,
-    crop_square_cv_to_pil
-)
+from predictors.utils import trapper2yolo_bbox, yolo2pixels_bbox, crop_square_cv_to_pil
 
 import numpy as np
 from ultralytics import YOLO
@@ -28,7 +24,7 @@ class Yolov8Predictor(AIPredictor):
         all_boxes: List[Tuple[float, float, float, float]],
         all_scores: List[float],
         all_classes: List[float],
-        crop=False
+        crop=False,
     ) -> Tuple[List, List, List]:
         """
         Private function template for YOLO models execution
@@ -58,10 +54,11 @@ class Yolov8Predictor(AIPredictor):
 
         return all_boxes, all_scores, all_classes
 
-    def predict(
-        self,
-        image_matrix: np.array,
-        detected_objects: Optional[List[dict]] = None
+    def predict(self, image_matrix: np.array) -> dict:
+        return self.predict_with_existing_objects(image_matrix, None)
+
+    def predict_with_existing_objects(
+        self, image_matrix: np.array, detected_objects: Optional[List[float]] = None
     ) -> dict:
         """
         YOLOv8-based model predict animal species classes
@@ -78,18 +75,15 @@ class Yolov8Predictor(AIPredictor):
                 all_boxes=all_boxes,
                 all_scores=all_scores,
                 all_classes=all_classes,
-                crop=False
+                crop=False,
             )
         # Make prediction for each individual crop delivered
         # by object detection model
         else:
-            for sample in detected_objects:
+            for trapper_bbox in detected_objects:
                 # Empty bboxes is possible when human or vehicle was detected
                 # by detection step or the image is empty
-                trapper_bbox = sample.get("bboxes", None)
                 if trapper_bbox:
-                    trapper_bbox = trapper_bbox[0]
-
                     # Convert Trapper bbox to YOLO bbox format
                     yolo_bbox = trapper2yolo_bbox(trapper_bbox)
 
@@ -112,7 +106,7 @@ class Yolov8Predictor(AIPredictor):
                         all_boxes=all_boxes,
                         all_scores=all_scores,
                         all_classes=all_classes,
-                        crop=True
+                        crop=True,
                     )
 
         return {"bboxes": all_boxes, "scores": all_scores, "classes": all_classes}

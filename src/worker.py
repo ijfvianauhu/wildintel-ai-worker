@@ -226,7 +226,6 @@ class TrapperAIClient:
     def save_batch_results(
         self, batch_id: str, results: List[ResourceProcessingResult]
     ):
-        logger.info("save_batch_results", results=results)
         return self._post(
             f"/api/resource_batches/{batch_id}/save_results/",
             data=ResourceProcessingResultList(__root__=results).dict()["__root__"],
@@ -392,7 +391,7 @@ class RunBatchPrediction(Task):
                     "Prediction for resource finished",
                     resource_no=i + 1,
                     batch_size=len(batch.resources),
-                    result=result,
+                    detected_objects=len(result.predictions.detected_objects),
                 )
             except RetryError as e:
                 log.error(
@@ -430,6 +429,11 @@ class RunBatchPrediction(Task):
         client: TrapperAIClient,
         log: structlog.BoundLogger,
     ):
+        existing_detected_objects = (
+            json.loads(resource.detected_objects) if resource.detected_objects else None
+        )
+        # existing_detected_objects is a list of dictionaries with (label, bboxes)
+        # we need to get list of bboxes for each frame
         resource_results = []
         detected_objects = DetectedObjects()
         tracker = sv.ByteTrack()
@@ -442,16 +446,41 @@ class RunBatchPrediction(Task):
             vid = cv2.VideoCapture(str(tmp_file))
             frames = int(vid.get(cv2.CAP_PROP_FRAME_COUNT))
             log.info("Frames", frames=frames)
+            if existing_detected_objects:
+                for obj in existing_detected_objects:
+                    if len(obj["bboxes"]) != frames:
+                        log.error(
+                            "Existing detected objects do not match number of frames",
+                            resource_id=resource.id,
+                        )
+                        raise RuntimeError(
+                            "Existing detected objects do not match number of frames"
+                        )
             current_frame = 0
             while True:
                 ret, frame = vid.read()
                 if not ret:
                     break
+                current_frame_existing_objects = (
+                    [] if existing_detected_objects is not None else None
+                )
+                if existing_detected_objects:
+                    for obj in existing_detected_objects:
+                        bboxes = obj["bboxes"]
+                        bbox = bboxes[current_frame]
+                        if not bbox:
+                            continue
+                        current_frame_existing_objects.append(bbox)
                 current_frame += 1
                 log.info("Frame", frame_no=current_frame, frames=frames)
                 detected_objects.set_frame(current_frame)
 
-                predictions = predictor.predict(frame)
+                if current_frame_existing_objects is None:
+                    predictions = predictor.predict(frame)
+                else:
+                    predictions = predictor.predict_with_existing_objects(
+                        frame, detected_objects=current_frame_existing_objects
+                    )
                 predictions = remove_zero_area_bboxes(predictions)
                 detections = trapperai_results_to_supervision(predictions)
                 detections = tracker.update_with_detections(detections)
