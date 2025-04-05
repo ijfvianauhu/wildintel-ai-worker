@@ -25,7 +25,7 @@ class MultiFrameDetections(BaseModel):
             frame_bboxes = []
             for bbox in obj.bboxes:
                 if bbox is not None:
-                    frame_bboxes.append(bbox.to_trapper_bbox())
+                    frame_bboxes.append(bbox.to_xyxy())
                 else:
                     frame_bboxes.append(None)
             bboxes.append(frame_bboxes)

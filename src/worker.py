@@ -40,11 +40,12 @@ from api_models import (
 )
 from predictors.predictor_factory import AIPredictorFactory
 
-from predictors.base import AIPredictor, SingleFrameDetections
+from predictors.base import AIPredictor, Bbox, SingleFrameDetections
 from celery.utils.log import get_task_logger
 
 from predictors.utils import remove_zero_area_bboxes, trapperai_results_to_supervision
 from trackers.bytetrack import ByteTrackTracker
+from trackers.majority_voting_tracker import MajorityVotingTracker
 
 
 QUEUE_NAME_PREFIX = "trapper-ai-runtime"
@@ -432,7 +433,23 @@ class BatchPredictionProcessor:
         # existing_detected_objects is a list of dictionaries with (label, bboxes)
         # we need to get list of bboxes for each frame
 
-        tracker = ByteTrackTracker()
+        if existing_detected_objects is not None:
+            logger.info("Using majority voting tracker")
+            existing_detected_ocjects_parsed = []
+            for obj in existing_detected_objects:
+                bboxes = obj["bboxes"]
+                bboxes_parsed = []
+                for bbox in bboxes:
+                    if bbox is None:
+                        bboxes_parsed.append(None)
+                    else:
+                        bboxes_parsed.append(Bbox.from_yxhw(bbox))
+                existing_detected_ocjects_parsed.append(bboxes_parsed)
+            tracker = MajorityVotingTracker(existing_detected_ocjects_parsed)
+        else:
+            logger.info("Using ByteTrack tracker")
+            tracker = ByteTrackTracker()
+
         with tempfile.TemporaryDirectory() as tmp_dir:
             tmp_file = Path(tmp_dir) / f"{resource.id}.bin"
             log.info("Fetching resource image", resource_id=resource.id)

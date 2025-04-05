@@ -2,6 +2,9 @@ import numpy as np
 from abc import abstractmethod
 from typing import List, Optional, Tuple, TypedDict
 from pydantic import BaseModel
+from structlog import get_logger
+
+logger = get_logger(__name__)
 
 
 class Bbox(BaseModel):
@@ -35,13 +38,6 @@ class Bbox(BaseModel):
         return self.x, self.y, self.x + self.w, self.y + self.h
 
     @staticmethod
-    def from_trapper_bbox(bbox: Tuple[float, float, float, float]) -> "Bbox":
-        """
-        Create Bbox from Trapper format (x_left, y_top, width, height)
-        """
-        return Bbox(x=bbox[0], y=bbox[1], w=bbox[2], h=bbox[3])
-
-    @staticmethod
     def from_yolo_bbox(bbox: Tuple[float, float, float, float]) -> "Bbox":
         """
         Create Bbox from YOLO format (x_center, y_center, width, height)
@@ -56,6 +52,28 @@ class Bbox(BaseModel):
         """
         x1, y1, x2, y2 = bbox
         return Bbox(x=x1, y=y1, w=x2 - x1, h=y2 - y1)
+
+    @staticmethod
+    def from_yxhw(bbox: Tuple[float, float, float, float]) -> "Bbox":
+        """
+        Create Bbox from yxhw format (y_top, x_left, height, width)
+        """
+        y, x, h, w = bbox
+        return Bbox(x=x, y=y, w=w, h=h)
+
+    def iou(self, other: "Bbox") -> float:
+        """
+        Calculate IoU between two bboxes
+        """
+        x1 = max(self.x, other.x)
+        y1 = max(self.y, other.y)
+        x2 = min(self.x + self.w, other.x + other.w)
+        y2 = min(self.y + self.h, other.y + other.h)
+        intersection = max(0, x2 - x1) * max(0, y2 - y1)
+        union = self.w * self.h + other.w * other.h - intersection
+        if union == 0:
+            return 0
+        return intersection / union
 
 
 class Detection(BaseModel):
