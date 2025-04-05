@@ -20,7 +20,6 @@ from urllib.parse import urljoin
 from tenacity import (
     before_log,
     retry,
-    retry_if_exception_type,
     retry_if_not_exception_type,
     stop_after_attempt,
     wait_fixed,
@@ -335,16 +334,7 @@ class PredictionModelManager:
 prediction_model_manager = PredictionModelManager()
 
 
-class RunBatchPrediction(Task):
-    name = "trapperai_runtime.run_batch_prediction"
-    acks_late = True
-    autoretry_for = (Exception,)
-    retry_backoff = 5
-    retry_jitter = True
-    max_retries = 3
-    track_started = True
-    default_retry_delay = 15
-
+class BatchPredictionProcessor:
     def __init__(self) -> None:
         super().__init__()
 
@@ -501,9 +491,29 @@ class RunBatchPrediction(Task):
 
         return result
 
+    def report_failure(self, batch_id: str, exception: Exception | str):
+        self.client.refresh_token()
+        self.client.update_batch_processing_status(
+            batch_id, ProcesingStatus.FAILED, str(exception)
+        )
+
+
+class CeleryBatchPredictionTask(Task):
+    name = "trapperai_runtime.run_batch_prediction"
+    acks_late = True
+    autoretry_for = (Exception,)
+    retry_backoff = 5
+    retry_jitter = True
+    max_retries = 3
+    track_started = True
+    default_retry_delay = 15
+
+    def __init__(self) -> None:
+        self.processor = BatchPredictionProcessor()
+
     def run(self, batch_id: str):
         try:
-            self.process_batch(batch_id)
+            self.processor.process_batch(batch_id)
         except RetryError as e:
             # handle tenacity RetryError explicitly because it breaks celery autoretry
             logger.error("RetryError", exc=e)
@@ -511,11 +521,8 @@ class RunBatchPrediction(Task):
 
     def on_failure(self, exc, task_id, args, kwargs, einfo):
         logger.error("on_failure", task_id=task_id, args=args, kwargs=kwargs)
-        self.client.refresh_token()
         batch_id = kwargs["batch_id"]
-        self.client.update_batch_processing_status(
-            batch_id, ProcesingStatus.FAILED, str(exc)
-        )
+        self.processor.report_failure(batch_id, exc)
 
 
-app.register_task(RunBatchPrediction())
+app.register_task(CeleryBatchPredictionTask())
