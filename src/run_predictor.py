@@ -10,6 +10,7 @@ from predictors.utils import remove_zero_area_bboxes, trapperai_results_to_super
 import supervision as sv
 
 from api_models import DetectedObjects
+from trackers.bytetrack import ByteTrackTracker
 
 
 def main():
@@ -33,7 +34,7 @@ def main():
     frames = int(vid.get(cv2.CAP_PROP_FRAME_COUNT))
     print(f"Frames: {frames}")
 
-    tracker = sv.ByteTrack(track_activation_threshold=0.1)
+    tracker = ByteTrackTracker()
 
     frame_number = 0
 
@@ -48,12 +49,9 @@ def main():
         detected_objects.set_frame(frame_number)
 
         results = predictor.predict(frame)
-        results = remove_zero_area_bboxes(results)
-        detections = trapperai_results_to_supervision(results)
-        detections = tracker.update_with_detections(detections)
-        print(detections)
-        detected_objects.update_detections(detections)
-        # print(detected_objects.get_objects())
+        tracker.process_frame(results, frame)
+        current_detections = tracker.get_detected_objects()
+        print(current_detections)
         if args.force_gc:
             gc.collect()
 

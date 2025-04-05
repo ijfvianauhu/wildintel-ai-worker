@@ -1,4 +1,4 @@
-from predictors.base import AIPredictor
+from predictors.base import AIPredictor, SingleFrameDetections
 from predictors.utils import (
     letterbox,
     non_max_suppression,
@@ -90,7 +90,7 @@ class MegaDetectorV5Predictor(AIPredictor):
 
         return img
 
-    def predict(self, image_matrix: np.array):
+    def predict(self, image_matrix: np.array) -> SingleFrameDetections:
         bboxes = []
         scores = []
         classes = []
@@ -127,4 +127,6 @@ class MegaDetectorV5Predictor(AIPredictor):
                 scores.append(conf)
                 classes.append(float(cls))
 
-        return {"bboxes": bboxes, "scores": scores, "classes": classes}
+        return SingleFrameDetections.from_trapper_detections(
+            {"bboxes": bboxes, "scores": scores, "classes": classes}
+        )

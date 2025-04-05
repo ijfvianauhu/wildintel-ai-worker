@@ -12,7 +12,7 @@ from predictors.utils import (
     yolo2xyxy,
 )
 
-from .base import AIPredictor
+from .base import AIPredictor, SingleFrameDetections
 
 from .darknet.darknet import Darknet
 
@@ -68,7 +68,7 @@ class DarknetPredictor(AIPredictor):
         self.confidence_threshold = confidence_threshold
         self.iou_threshold = iou_threshold
 
-    def predict(self, image_matrix: np.array) -> dict:
+    def predict(self, image_matrix: np.array) -> SingleFrameDetections:
         with torch.no_grad():
             img = self._preprocess_input_image(image_matrix)
             raw_results = self.model(img, verbose=False)
@@ -117,7 +117,9 @@ class DarknetPredictor(AIPredictor):
                     scores.append(conf)
                     classes.append(float(cls))
 
-            return {"bboxes": bboxes, "scores": scores, "classes": classes}
+            return SingleFrameDetections.from_trapper_detections(
+                {"bboxes": bboxes, "scores": scores, "classes": classes}
+            )
 
     def _preprocess_input_image(self, img_original):
         # padded resize

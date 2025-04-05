@@ -1,4 +1,4 @@
-from predictors.base import AIPredictor
+from predictors.base import AIPredictor, SingleFrameDetections
 from predictors.utils import trapper2yolo_bbox, yolo2pixels_bbox, crop_square_cv_to_pil
 
 import numpy as np
@@ -54,12 +54,12 @@ class Yolov8Predictor(AIPredictor):
 
         return all_boxes, all_scores, all_classes
 
-    def predict(self, image_matrix: np.array) -> dict:
+    def predict(self, image_matrix: np.array) -> SingleFrameDetections:
         return self.predict_with_existing_objects(image_matrix, None)
 
     def predict_with_existing_objects(
         self, image_matrix: np.array, detected_objects: Optional[List[float]] = None
-    ) -> dict:
+    ) -> SingleFrameDetections:
         """
         YOLOv8-based model predict animal species classes
         for native image or for each individual crop
@@ -109,4 +109,6 @@ class Yolov8Predictor(AIPredictor):
                         crop=True,
                     )
 
-        return {"bboxes": all_boxes, "scores": all_scores, "classes": all_classes}
+        return SingleFrameDetections.from_trapper_detections(
+            {"bboxes": all_boxes, "scores": all_scores, "classes": all_classes}
+        )

@@ -1,4 +1,4 @@
-from predictors.base import AIPredictor
+from predictors.base import AIPredictor, SingleFrameDetections
 
 import numpy as np
 from ultralytics import YOLO
@@ -15,7 +15,7 @@ class MegaDetectorV6Predictor(AIPredictor):
     """
 
     MODEL_FILE_EXTENSION = ".pt"
-    CONFIDENCE_THRESHOLD: float = 0.4 # TODO: need to be verified with MD creators
+    CONFIDENCE_THRESHOLD: float = 0.4  # TODO: need to be verified with MD creators
     IOU_THRESHOLD: float = 0.7
     AGNOSTIC_NMS: bool = True
 
@@ -23,7 +23,7 @@ class MegaDetectorV6Predictor(AIPredictor):
         self.model = YOLO(model=weights_path)
         self.image_size = image_size
 
-    def predict(self, image_matrix: np.array) -> dict:
+    def predict(self, image_matrix: np.array) -> SingleFrameDetections:
         """
         YOLO-based MegaDetector object detection model predict objects classes
         """
@@ -51,4 +51,6 @@ class MegaDetectorV6Predictor(AIPredictor):
             all_scores.extend(predictions[:, 4].tolist())
             all_classes.extend(predictions[:, 5].tolist())
 
-        return {"bboxes": all_boxes, "scores": all_scores, "classes": all_classes}
+        return SingleFrameDetections.from_trapper_detections(
+            {"bboxes": all_boxes, "scores": all_scores, "classes": all_classes}
+        )

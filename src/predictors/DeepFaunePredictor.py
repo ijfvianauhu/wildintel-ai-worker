@@ -1,4 +1,4 @@
-from predictors.base import AIPredictor
+from predictors.base import AIPredictor, SingleFrameDetections
 from predictors.utils import trapper2yolo_bbox, yolo2pixels_bbox, crop_square_cv_to_pil
 
 import numpy as np
@@ -12,7 +12,6 @@ import torch
 import torch.nn as nn
 from torch import tensor
 from torchvision.transforms import InterpolationMode, transforms
-from PIL import Image
 
 
 class DeepFauneDetectionPredictor(AIPredictor):
@@ -32,7 +31,7 @@ class DeepFauneDetectionPredictor(AIPredictor):
         self.model = YOLO(model=weights_path)
         self.image_size = image_size
 
-    def predict(self, image_matrix: np.array) -> dict:
+    def predict(self, image_matrix: np.array) -> SingleFrameDetections:
         """
         YOLO-based DeepFaune object detection model predict objects classes
         """
@@ -60,7 +59,9 @@ class DeepFauneDetectionPredictor(AIPredictor):
             all_scores.extend(predictions[:, 4].tolist())
             all_classes.extend(predictions[:, 5].tolist())
 
-        return {"bboxes": all_boxes, "scores": all_scores, "classes": all_classes}
+        return SingleFrameDetections.from_trapper_detections(
+            {"bboxes": all_boxes, "scores": all_scores, "classes": all_classes}
+        )
 
 
 class DeepFauneBackboneModel(nn.Module):
@@ -181,7 +182,7 @@ class DeepFauneClassificationPredictor(AIPredictor):
 
     def predict_with_existing_objects(
         self, image_matrix: np.array, detected_objects: Optional[List[float]] = None
-    ) -> dict:
+    ) -> SingleFrameDetections:
         """
         DeepFaune species model predict animal class for each individual crop
         """
@@ -221,6 +222,10 @@ class DeepFauneClassificationPredictor(AIPredictor):
         else:
             # raise NotImplementedError("[DeepFaune] Classifier expect to work with bboxes")
             print("[DeepFaune] Classifier expect to work with bboxes")
-            return {"bboxes": [], "scores": [], "classes": []}
+            return SingleFrameDetections.from_trapper_detections(
+                {"bboxes": [], "scores": [], "classes": []}
+            )
 
-        return {"bboxes": all_boxes, "scores": all_scores, "classes": all_classes}
+        return SingleFrameDetections.from_trapper_detections(
+            {"bboxes": all_boxes, "scores": all_scores, "classes": all_classes}
+        )

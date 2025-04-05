@@ -75,7 +75,7 @@ class ResourceBatch(BaseModel):
     job: MinimalPredictionJob
 
 
-class DetectedObject(BaseModel):
+class TrapperDetectedObject(BaseModel):
     bboxes: List[Optional[List[float]]]
     confidence_per_frame: List[Optional[float]]
     confidence: Optional[float]
@@ -86,7 +86,7 @@ class Predictions(BaseModel):
     bboxes: List[List[float]]
     scores: List[float]
     classes: List[float]
-    detected_objects: Optional[List[DetectedObject]]
+    detected_objects: Optional[List[TrapperDetectedObject]]
 
 
 class ResourceProcessingResult(BaseModel):
@@ -100,7 +100,7 @@ class ResourceProcessingResultList(BaseModel):
 
 
 class DetectedObjects:
-    detected_objects: Dict[int, DetectedObject]
+    detected_objects: Dict[int, TrapperDetectedObject]
 
     def __init__(self):
         self.detected_objects = {}
@@ -117,7 +117,7 @@ class DetectedObjects:
     def update_object(self, tracker_id, class_id, bbox, confidence):
         obj = self.detected_objects.get(tracker_id)
         if obj is None:
-            obj = DetectedObject(
+            obj = TrapperDetectedObject(
                 class_id=class_id,
                 bboxes=[None] * self.current_frame,
                 confidence_per_frame=[None] * self.current_frame,

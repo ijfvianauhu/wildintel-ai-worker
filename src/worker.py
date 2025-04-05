@@ -36,13 +36,15 @@ from api_models import (
     ResourceProcessingResult,
     ResourceProcessingResultList,
     ResourceProcessingStatus,
+    TrapperDetectedObject,
 )
 from predictors.predictor_factory import AIPredictorFactory
 
-from predictors.base import AIPredictor
+from predictors.base import AIPredictor, SingleFrameDetections
 from celery.utils.log import get_task_logger
 
 from predictors.utils import remove_zero_area_bboxes, trapperai_results_to_supervision
+from trackers.bytetrack import ByteTrackTracker
 
 
 QUEUE_NAME_PREFIX = "trapper-ai-runtime"
@@ -111,11 +113,6 @@ class TrapperAIClient:
         except requests.RequestException:
             self.obtain_new_token()
 
-    @retry(
-        stop=stop_after_attempt(5),
-        wait=wait_fixed(1),
-        before=before_log(logger, logging.INFO),
-    )
     def _get(
         self,
         endpoint: str,
@@ -190,6 +187,11 @@ class TrapperAIClient:
 
         return response.json()
 
+    @retry(
+        stop=stop_after_attempt(5),
+        wait=wait_fixed(1),
+        before=before_log(logger, logging.INFO),
+    )
     def fetch_batch_data(self, batch_id: str):
         data = self._get(f"/api/resource_batches/{batch_id}/")
         return ResourceBatch.parse_obj(data)
@@ -210,6 +212,11 @@ class TrapperAIClient:
             for chunk in response.iter_content(chunk_size=4096):
                 f.write(chunk)
 
+    @retry(
+        stop=stop_after_attempt(5),
+        wait=wait_fixed(1),
+        before=before_log(logger, logging.INFO),
+    )
     def fetch_model_info(self, model_id: str):
         data = self._get(f"/api/prediction_models/{model_id}/")
         return ModelInfo.parse_obj(data)
@@ -407,7 +414,7 @@ class BatchPredictionProcessor:
         log.info("Batch processing finished")
 
     @retry(
-        stop=stop_after_attempt(5),
+        stop=stop_after_attempt(1),
         wait=wait_fixed(1),
         before=before_log(logger, logging.INFO),
         retry=retry_if_not_exception_type(RetryError),
@@ -424,9 +431,8 @@ class BatchPredictionProcessor:
         )
         # existing_detected_objects is a list of dictionaries with (label, bboxes)
         # we need to get list of bboxes for each frame
-        resource_results = []
-        detected_objects = DetectedObjects()
-        tracker = sv.ByteTrack()
+
+        tracker = ByteTrackTracker()
         with tempfile.TemporaryDirectory() as tmp_dir:
             tmp_file = Path(tmp_dir) / f"{resource.id}.bin"
             log.info("Fetching resource image", resource_id=resource.id)
@@ -435,35 +441,29 @@ class BatchPredictionProcessor:
 
             vid = cv2.VideoCapture(str(tmp_file))
             frames = int(vid.get(cv2.CAP_PROP_FRAME_COUNT))
+            log.info("Estimated number of frames", frames=frames)
+            if frames < 0:
+                frames = 1
             log.info("Frames", frames=frames)
-            if existing_detected_objects:
-                for obj in existing_detected_objects:
-                    if len(obj["bboxes"]) != frames:
-                        log.error(
-                            "Existing detected objects do not match number of frames",
-                            resource_id=resource.id,
-                        )
-                        raise RuntimeError(
-                            "Existing detected objects do not match number of frames"
-                        )
             current_frame = 0
             while True:
                 ret, frame = vid.read()
                 if not ret:
                     break
-                current_frame_existing_objects = (
-                    [] if existing_detected_objects is not None else None
-                )
-                if existing_detected_objects:
+                if existing_detected_objects is not None:
+                    current_frame_existing_objects = []
                     for obj in existing_detected_objects:
                         bboxes = obj["bboxes"]
+                        if len(bboxes) <= current_frame:
+                            continue
                         bbox = bboxes[current_frame]
                         if not bbox:
                             continue
                         current_frame_existing_objects.append(bbox)
+                else:
+                    current_frame_existing_objects = None
                 current_frame += 1
                 log.info("Frame", frame_no=current_frame, frames=frames)
-                detected_objects.set_frame(current_frame)
 
                 if current_frame_existing_objects is None:
                     predictions = predictor.predict(frame)
@@ -471,20 +471,35 @@ class BatchPredictionProcessor:
                     predictions = predictor.predict_with_existing_objects(
                         frame, detected_objects=current_frame_existing_objects
                     )
-                predictions = remove_zero_area_bboxes(predictions)
-                detections = trapperai_results_to_supervision(predictions)
-                detections = tracker.update_with_detections(detections)
-                detected_objects.update_detections(detections)
+                tracker.process_frame(predictions, frame)
 
-                resource_results.append(predictions)
-
-        first_frame = resource_results[0]
+        logger.info("Getting detected objects")
+        detected_objects = tracker.get_detected_objects()
+        logger.info("Getting first frame detections")
+        first_frame_detections = (
+            detected_objects.get_first_frame_detected_objects().to_trapper_detections()
+        )
+        logger.info("Converting detected objects to TrapperDetectedObject")
+        trapper_detected_objects = []
+        for obj in detected_objects.objects:
+            det = TrapperDetectedObject(
+                bboxes=[],
+                confidence_per_frame=obj.confidence_per_frame,
+                confidence=obj.confidence,
+                class_id=obj.class_id,
+            )
+            for bbox in obj.bboxes:
+                if bbox is not None:
+                    det.bboxes.append(bbox.to_xyxy())
+                else:
+                    det.bboxes.append(None)
+            trapper_detected_objects.append(det)
 
         predictions = Predictions(
-            bboxes=first_frame["bboxes"],
-            scores=first_frame["scores"],
-            classes=first_frame["classes"],
-            detected_objects=detected_objects.get_objects(),
+            bboxes=first_frame_detections["bboxes"],
+            scores=first_frame_detections["scores"],
+            classes=first_frame_detections["classes"],
+            detected_objects=trapper_detected_objects,
         )
 
         result = ResourceProcessingResult(id=resource.id, predictions=predictions)
@@ -504,7 +519,7 @@ class CeleryBatchPredictionTask(Task):
     autoretry_for = (Exception,)
     retry_backoff = 5
     retry_jitter = True
-    max_retries = 3
+    max_retries = 1
     track_started = True
     default_retry_delay = 15
 
