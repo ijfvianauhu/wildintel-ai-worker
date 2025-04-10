@@ -65,6 +65,7 @@ class ResourceInfo(BaseModel):
 class MinimalPredictionJob(BaseModel):
     id: str
     prediction_model_id: str
+    target_fps: int | None = None
 
 
 class ResourceBatch(BaseModel):

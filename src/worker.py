@@ -463,10 +463,19 @@ class BatchPredictionProcessor:
                 frames = 1
             log.info("Frames", frames=frames)
             current_frame = 0
+            target_fps = resource.job.target_fps
+            current_fps = int(vid.get(cv2.CAP_PROP_FPS))
+            if not target_fps or target_fps > current_fps:
+                frame_mod = 1
+            else:
+                frame_mod = current_fps // target_fps
             while True:
                 ret, frame = vid.read()
                 if not ret:
                     break
+                if current_frame % frame_mod != 0:
+                    current_frame += 1
+                    continue
                 if existing_detected_objects is not None:
                     current_frame_existing_objects = []
                     for obj in existing_detected_objects:
