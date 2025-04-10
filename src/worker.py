@@ -466,8 +466,15 @@ class BatchPredictionProcessor:
             target_fps = resource.job.target_fps
             current_fps = int(vid.get(cv2.CAP_PROP_FPS))
             if not target_fps or target_fps > current_fps:
+                logger.info("Not downsampling frames", current_fps=current_fps)
                 frame_mod = 1
             else:
+                logger.info(
+                    "Downsampling frames",
+                    current_fps=current_fps,
+                    target_fps=target_fps,
+                    frame_mod=frame_mod,
+                )
                 frame_mod = current_fps // target_fps
             while True:
                 ret, frame = vid.read()
