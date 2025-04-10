@@ -120,6 +120,7 @@ class TrapperAIClient:
         is_json=True,
         timeout: Optional[int] = None,
         streaming=False,
+        token_just_refreshed=False,
     ):
         response = requests.get(
             urljoin(self.trapperai_url, endpoint),
@@ -135,7 +136,7 @@ class TrapperAIClient:
                 status_code=response.status_code,
                 error=response.content,
             )
-            if response.status_code == 401:
+            if response.status_code == 401 and not token_just_refreshed:
                 logger.info("Request failed with 401, trying to refresh token")
                 self.refresh_token()
                 return self._get(
@@ -143,6 +144,7 @@ class TrapperAIClient:
                     is_json=is_json,
                     timeout=timeout,
                     streaming=streaming,
+                    token_just_refreshed=True,
                 )
 
         response.raise_for_status()
@@ -154,7 +156,7 @@ class TrapperAIClient:
             return response.json()
         return response.content
 
-    def _post(self, endpoint: str, data: dict):
+    def _post(self, endpoint: str, data: dict, token_just_refreshed=False):
         response = requests.post(
             urljoin(self.trapperai_url, endpoint),
             json=data,
@@ -165,6 +167,13 @@ class TrapperAIClient:
             logger.error(
                 "Error during communication with TrapperAI server",
                 error=response.json(),
+            )
+
+        if response.status_code == 401 and not token_just_refreshed:
+            logger.info("Request failed with 401, trying to refresh token")
+            self.refresh_token()
+            return self._post(
+                endpoint=endpoint, data=data, token_just_refreshed=True
             )
 
         response.raise_for_status()
@@ -230,6 +239,11 @@ class TrapperAIClient:
             streaming=True,
         )
 
+    @retry(
+        stop=stop_after_attempt(3),
+        wait=wait_fixed(1),
+        before=before_log(logger, logging.INFO),
+    )
     def save_batch_results(
         self, batch_id: str, results: List[ResourceProcessingResult]
     ):
