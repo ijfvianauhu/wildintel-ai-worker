@@ -37,6 +37,12 @@ class Bbox(BaseModel):
         """
         return self.x, self.y, self.x + self.w, self.y + self.h
 
+    def to_xywh(self) -> Tuple[float, float, float, float]:
+        """
+        Convert bbox to xywh format: tuple of (x_left, y_top, width, height)
+        """
+        return self.x, self.y, self.w, self.h
+
     @staticmethod
     def from_yolo_bbox(bbox: Tuple[float, float, float, float]) -> "Bbox":
         """
@@ -109,6 +115,42 @@ class SingleFrameDetections(BaseModel):
             "classes": [detection.class_id for detection in self.detections],
             "bboxes": [detection.bbox.to_xyxy() for detection in self.detections],
         }
+
+    def without_zero_area_bboxes(self) -> "SingleFrameDetections":
+        detections = []
+        for detection in self.detections:
+            if detection.bbox.w > 0 and detection.bbox.h > 0:
+                detections.append(detection)
+        return SingleFrameDetections(detections=detections)
+
+    def to_ultralytics(self):
+        return [
+            [
+                detection.bbox.x,
+                detection.bbox.y,
+                detection.bbox.x + detection.bbox.w,
+                detection.bbox.y + detection.bbox.h,
+                detection.score,
+                detection.class_id,
+            ]
+            for detection in self.detections
+        ]
+
+    def log_stats(self):
+        logger.info(
+            "Predictions stats",
+            num_detections=len(self.detections),
+            detections=[
+                {
+                    "score": detection.score,
+                    "class_id": detection.class_id,
+                }
+                for detection in self.detections
+            ],
+        )
+
+    def count_detections(self) -> int:
+        return len(self.detections)
 
 
 class AIPredictor:

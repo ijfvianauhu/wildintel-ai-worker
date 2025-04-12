@@ -46,6 +46,7 @@ from celery.utils.log import get_task_logger
 from predictors.utils import remove_zero_area_bboxes, trapperai_results_to_supervision
 from trackers.bytetrack import ByteTrackTracker
 from trackers.majority_voting_tracker import MajorityVotingTracker
+from trackers.tracker_factory import TrackerFactory
 
 
 QUEUE_NAME_PREFIX = "trapper-ai-runtime"
@@ -172,9 +173,7 @@ class TrapperAIClient:
         if response.status_code == 401 and not token_just_refreshed:
             logger.info("Request failed with 401, trying to refresh token")
             self.refresh_token()
-            return self._post(
-                endpoint=endpoint, data=data, token_just_refreshed=True
-            )
+            return self._post(endpoint=endpoint, data=data, token_just_refreshed=True)
 
         response.raise_for_status()
 
@@ -383,6 +382,7 @@ class BatchPredictionProcessor:
         model_info = client.fetch_model_info(batch.job.prediction_model_id)
 
         log.info("Preparing predictor")
+        tracker_config = model_info.model_config.pop("tracker_config", {})
         predictor = prediction_model_manager.get_predictor(client, model_info)
 
         results = []
@@ -398,7 +398,9 @@ class BatchPredictionProcessor:
                 log.warning("Invalid resource state, skipping", resource_id=resource.id)
 
             try:
-                result = self.process_resource(resource, batch, predictor, client, log)
+                result = self.process_resource(
+                    resource, batch, predictor, client, log, tracker_config
+                )
                 log.info(
                     "Prediction for resource finished",
                     resource_no=i + 1,
@@ -441,6 +443,7 @@ class BatchPredictionProcessor:
         predictor: AIPredictor,
         client: TrapperAIClient,
         log: structlog.BoundLogger,
+        tracker_config: dict,
     ):
         existing_detected_objects = (
             json.loads(resource.detected_objects) if resource.detected_objects else None
@@ -462,8 +465,10 @@ class BatchPredictionProcessor:
                 existing_detected_ocjects_parsed.append(bboxes_parsed)
             tracker = MajorityVotingTracker(existing_detected_ocjects_parsed)
         else:
-            logger.info("Using ByteTrack tracker")
-            tracker = ByteTrackTracker()
+            logger.info("Using configured tracker")
+            tracker_type = tracker_config.pop("tracker_type", None)
+            logger.info("Creating tracker", tracker_type=tracker_type)
+            tracker = TrackerFactory.create_tracker(tracker_type, tracker_config)
 
         with tempfile.TemporaryDirectory() as tmp_dir:
             tmp_file = Path(tmp_dir) / f"{resource.id}.bin"
@@ -490,7 +495,7 @@ class BatchPredictionProcessor:
                     current_fps=current_fps,
                     target_fps=target_fps,
                     frame_mod=frame_mod,
-                )    
+                )
             while True:
                 ret, frame = vid.read()
                 if not ret:
@@ -519,6 +524,7 @@ class BatchPredictionProcessor:
                     predictions = predictor.predict_with_existing_objects(
                         frame, detected_objects=current_frame_existing_objects
                     )
+                predictions.log_stats()
                 tracker.process_frame(predictions, frame)
 
         logger.info("Getting detected objects")

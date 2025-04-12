@@ -50,20 +50,21 @@ class DetectedObjectsCollection:
 
 
 class ByteTrackTracker(BaseTracker):
-    def __init__(self):
+    def __init__(self, config=None):
         super().__init__()
-        self.tracker = sv.ByteTrack()
         self.current_frame = 0
         self.detected_objects = DetectedObjectsCollection()
+
+        self.tracker = sv.ByteTrack(**config)
 
     def process_frame(self, detections: SingleFrameDetections, _frame: np.ndarray):
         self.current_frame += 1
         self.detected_objects.set_frame(self.current_frame)
         detections = detections.to_trapper_detections()
         detections = remove_zero_area_bboxes(detections)
-        detections = trapperai_results_to_supervision(detections)
-        detections = self.tracker.update_with_detections(detections)
-        self.detected_objects.update_detections(detections)
+        sv_detections = trapperai_results_to_supervision(detections)
+        sv_detections = self.tracker.update_with_detections(sv_detections)
+        self.detected_objects.update_detections(sv_detections)
 
     def get_detected_objects(self) -> MultiFrameDetections:
         detections = MultiFrameDetections(objects=self.detected_objects.get_objects())
