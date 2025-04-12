@@ -9,7 +9,7 @@ from .Yolov8Predictor import (
 )
 from .DeepFaunePredictor import (
     DeepFauneDetectionPredictor,
-    DeepFauneClassificationPredictor
+    DeepFauneClassificationPredictor,
 )
 
 
@@ -28,6 +28,16 @@ class AIPredictorFactory:
             return MegaDetectorV6Predictor(
                 model_file_path,
                 image_size=model_config.get("image_size", 640),
+                confidence_threshold=model_config.get(
+                    "confidence_threshold",
+                    MegaDetectorV6Predictor.DEFAULT_CONFIDENCE_THRESHOLD,
+                ),
+                iou_threshold=model_config.get(
+                    "iou_threshold", MegaDetectorV6Predictor.DEFAULT_IOU_THRESHOLD
+                ),
+                agnostic_nms=model_config.get(
+                    "agnostic_nms", MegaDetectorV6Predictor.DEFAULT_AGNOSTIC_NMS
+                ),
             )
         elif predictor_class == "DeepFauneDetectionPredictor":
             return DeepFauneDetectionPredictor(
@@ -49,8 +59,7 @@ class AIPredictorFactory:
             )
         elif predictor_class == "Yolov8Predictor":
             return Yolov8Predictor(
-                model_file_path,
-                image_size=model_config.get("image_size", 1024)
+                model_file_path, image_size=model_config.get("image_size", 1024)
             )
         elif predictor_class == "YoloRPredictor":
             from .YoloRPredictor import YoloRPredictor

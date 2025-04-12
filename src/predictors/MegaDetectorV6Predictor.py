@@ -15,13 +15,23 @@ class MegaDetectorV6Predictor(AIPredictor):
     """
 
     MODEL_FILE_EXTENSION = ".pt"
-    CONFIDENCE_THRESHOLD: float = 0.4  # TODO: need to be verified with MD creators
-    IOU_THRESHOLD: float = 0.7
-    AGNOSTIC_NMS: bool = True
+    DEFAULT_CONFIDENCE_THRESHOLD = 0.1
+    DEFAULT_IOU_THRESHOLD = 0.7
+    DEFAULT_AGNOSTIC_NMS = True
 
-    def __init__(self, weights_path: Path, image_size: int):
+    def __init__(
+        self,
+        weights_path: Path,
+        image_size: int,
+        confidence_threshold: float = DEFAULT_CONFIDENCE_THRESHOLD,
+        iou_threshold: float = DEFAULT_IOU_THRESHOLD,
+        agnostic_nms: bool = DEFAULT_AGNOSTIC_NMS,
+    ):
         self.model = YOLO(model=weights_path)
         self.image_size = image_size
+        self.confidence_threshold = confidence_threshold
+        self.iou_threshold = iou_threshold
+        self.agnostic_nms = agnostic_nms
 
     def predict(self, image_matrix: np.array) -> SingleFrameDetections:
         """
@@ -35,9 +45,9 @@ class MegaDetectorV6Predictor(AIPredictor):
         for result in self.model(
             image_matrix,
             imgsz=self.image_size,
-            conf=self.CONFIDENCE_THRESHOLD,
-            iou=self.IOU_THRESHOLD,
-            agnostic_nms=self.AGNOSTIC_NMS,
+            conf=self.confidence_threshold,
+            iou=self.iou_threshold,
+            agnostic_nms=self.agnostic_nms,
         ):
             predictions = result.boxes.data.cpu().numpy()
             boxes = predictions[:, :4].copy()
