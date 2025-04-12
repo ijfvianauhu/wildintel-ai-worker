@@ -120,6 +120,7 @@ class TrapperAIClient:
         is_json=True,
         timeout: Optional[int] = None,
         streaming=False,
+        token_just_refreshed=False,
     ):
         response = requests.get(
             urljoin(self.trapperai_url, endpoint),
@@ -135,7 +136,7 @@ class TrapperAIClient:
                 status_code=response.status_code,
                 error=response.content,
             )
-            if response.status_code == 401:
+            if response.status_code == 401 and not token_just_refreshed:
                 logger.info("Request failed with 401, trying to refresh token")
                 self.refresh_token()
                 return self._get(
@@ -143,6 +144,7 @@ class TrapperAIClient:
                     is_json=is_json,
                     timeout=timeout,
                     streaming=streaming,
+                    token_just_refreshed=True,
                 )
 
         response.raise_for_status()
@@ -154,7 +156,7 @@ class TrapperAIClient:
             return response.json()
         return response.content
 
-    def _post(self, endpoint: str, data: dict):
+    def _post(self, endpoint: str, data: dict, token_just_refreshed=False):
         response = requests.post(
             urljoin(self.trapperai_url, endpoint),
             json=data,
@@ -165,6 +167,13 @@ class TrapperAIClient:
             logger.error(
                 "Error during communication with TrapperAI server",
                 error=response.json(),
+            )
+
+        if response.status_code == 401 and not token_just_refreshed:
+            logger.info("Request failed with 401, trying to refresh token")
+            self.refresh_token()
+            return self._post(
+                endpoint=endpoint, data=data, token_just_refreshed=True
             )
 
         response.raise_for_status()
@@ -230,6 +239,11 @@ class TrapperAIClient:
             streaming=True,
         )
 
+    @retry(
+        stop=stop_after_attempt(3),
+        wait=wait_fixed(1),
+        before=before_log(logger, logging.INFO),
+    )
     def save_batch_results(
         self, batch_id: str, results: List[ResourceProcessingResult]
     ):
@@ -384,7 +398,7 @@ class BatchPredictionProcessor:
                 log.warning("Invalid resource state, skipping", resource_id=resource.id)
 
             try:
-                result = self.process_resource(resource, predictor, client, log)
+                result = self.process_resource(resource, batch, predictor, client, log)
                 log.info(
                     "Prediction for resource finished",
                     resource_no=i + 1,
@@ -423,6 +437,7 @@ class BatchPredictionProcessor:
     def process_resource(
         self,
         resource: ResourceInfo,
+        batch: ResourceBatch,
         predictor: AIPredictor,
         client: TrapperAIClient,
         log: structlog.BoundLogger,
@@ -463,19 +478,19 @@ class BatchPredictionProcessor:
                 frames = 1
             log.info("Frames", frames=frames)
             current_frame = 0
-            target_fps = resource.job.target_fps
+            target_fps = batch.job.target_fps
             current_fps = int(vid.get(cv2.CAP_PROP_FPS))
             if not target_fps or target_fps > current_fps:
                 logger.info("Not downsampling frames", current_fps=current_fps)
                 frame_mod = 1
             else:
+                frame_mod = current_fps // target_fps
                 logger.info(
                     "Downsampling frames",
                     current_fps=current_fps,
                     target_fps=target_fps,
                     frame_mod=frame_mod,
-                )
-                frame_mod = current_fps // target_fps
+                )    
             while True:
                 ret, frame = vid.read()
                 if not ret:
