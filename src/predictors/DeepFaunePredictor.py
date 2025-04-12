@@ -19,7 +19,7 @@ class DeepFauneDetectionPredictor(AIPredictor):
     DeepFaune object detection v1.1
 
     This class is implementing Detector class from official DF repository
-    https://plmlab.math.cnrs.fr/deepfaune/software/-/blob/master/detectTools.py?#L48-86
+    https://plmlab.math.cnrs.fr/deepfaune/software/-/blob/master/detectTools.py?#L57-129
     """
 
     MODEL_FILE_EXTENSION = ".pt"
@@ -69,7 +69,7 @@ class DeepFauneBackboneModel(nn.Module):
     DeepFaune backbone model
 
     This class is implementing Model class from official DF repository
-    https://plmlab.math.cnrs.fr/deepfaune/software/-/blob/master/classifTools.py#L87-142
+    https://plmlab.math.cnrs.fr/deepfaune/software/-/blob/master/classifTools.py#L77-137
     """
 
     BACKBONE = "vit_large_patch14_dinov2.lvd142m"
@@ -146,10 +146,10 @@ class DeepFauneBackboneModel(nn.Module):
 
 class DeepFauneClassificationPredictor(AIPredictor):
     """
-    DeepFaune species classifier v1.2
+    DeepFaune species classifier v1.2 and v1.3
 
     This class is implementing Classifier class from official DF repository
-    https://plmlab.math.cnrs.fr/deepfaune/software/-/blob/master/classifTools.py#L64-80
+    https://plmlab.math.cnrs.fr/deepfaune/software/-/blob/master/classifTools.py#L55-74
     """
 
     def __init__(self, weights_path, num_classes: int, crop_size: int):
