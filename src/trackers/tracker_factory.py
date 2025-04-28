@@ -1,6 +1,9 @@
 from trackers.base_tracker import BaseTracker
 from predictors.base import AIPredictor
 import argparse
+from structlog import get_logger
+
+logger = get_logger(__name__)
 
 DEFAULT_TRACKER_TYPE = "bytetrack_ultralytics"
 
@@ -92,6 +95,10 @@ class TrackerFactory:
             # Merge default config with user-provided config
             config = {**TrackerFactory.BOTSORT_ULTRALYTICS_CONFIG, **tracker_config}
             config["model"] = "auto"  # we are using features from predictor
+            logger.info(
+                "Initializing BotSortUltralyticsTracker",
+                config=config,
+            )
             args = argparse.Namespace(**config)
             return BotSortUltralyticsTracker(args, predictor=predictor)
 
@@ -100,6 +107,10 @@ class TrackerFactory:
 
             # Merge default config with user-provided config
             config = {**TrackerFactory.BYTETRACK_ULTRALYTICS_CONFIG, **tracker_config}
+            logger.info(
+                "Initializing ByteTrackUltralyticsTracker",
+                config=config,
+            )
             args = argparse.Namespace(**config)
             return ByteTrackUltralyticsTracker(args)
 
@@ -108,6 +119,10 @@ class TrackerFactory:
 
             # Merge default config with user-provided config
             config = {**TrackerFactory.BYTETRACK_CONFIG, **tracker_config}
+            logger.info(
+                "Initializing ByteTrackTracker",
+                config=config,
+            )
             return ByteTrackTracker(config)
 
         else:
