@@ -1,7 +1,9 @@
-from predictors.base import AIPredictor, SingleFrameDetections
+import torch
+from predictors.base import AIPredictor, SingleFrameDetections, Bbox
 
 import numpy as np
 from ultralytics import YOLO
+from ultralytics.utils.plotting import save_one_box
 
 from pathlib import Path
 
@@ -64,3 +66,23 @@ class MegaDetectorV6Predictor(AIPredictor):
         return SingleFrameDetections.from_trapper_detections(
             {"bboxes": all_boxes, "scores": all_scores, "classes": all_classes}
         )
+
+    def compute_appearance_features(
+        self, image_matrix: np.array, detections: list[Bbox]
+    ) -> np.array:
+        if not hasattr(self, "reid_model"):
+            self.reid_model = YOLO(model=self.model.ckpt_path)
+            self.reid_model(
+                embed=[len(self.model.model.model) - 2],
+                verbose=False,
+            )
+
+        model = self.reid_model
+        detections_xyxy = np.array([bbox.to_xyxy() for bbox in detections])
+        feats = model(
+            [
+                save_one_box(det, image_matrix, save=False)
+                for det in torch.from_numpy(detections_xyxy)
+            ]
+        )
+        return feats

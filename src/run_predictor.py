@@ -8,6 +8,16 @@ from predictors.predictor_factory import AIPredictorFactory
 
 from trackers.tracker_factory import TrackerFactory
 
+import logging
+
+# Configure logging to stdout
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s - %(name)s - %(levelname)s - %(message)s",
+    datefmt="%Y-%m-%d %H:%M:%S",
+)
+logger = logging.getLogger(__name__)
+
 
 def main():
     parser = argparse.ArgumentParser()
@@ -15,7 +25,7 @@ def main():
     parser.add_argument("--model_file_path", type=str, required=True)
     parser.add_argument("--model_config", type=str, default="{}")
     parser.add_argument("--resource_path", type=str, required=True)
-    parser.add_argument("--tracker_type", type=str, default="bytetrack_ultralytics")
+    parser.add_argument("--tracker_type", type=str, default="botsort_ultralytics")
     parser.add_argument("--force_gc", action="store_true")
     parser.add_argument(
         "--target_fps",
@@ -48,7 +58,7 @@ def main():
             f"Downsampling frames, current FPS: {current_fps}, target FPS: {target_fps}, frame_mod: {frame_mod}",
         )
 
-    tracker = TrackerFactory.create_tracker(args.tracker_type)
+    tracker = TrackerFactory.create_tracker(args.tracker_type, predictor=predictor)
 
     frame_number = 0
 

@@ -174,3 +174,14 @@ class AIPredictor:
         # if predictor does not support prediction with existing objects,
         # we will use the default predict method
         return self.predict(image_matrix)
+
+    @abstractmethod
+    def compute_appearance_features(
+        self, image_matrix: np.array, detections: List[Bbox]
+    ) -> np.array:
+        """
+        Compute appearance features for a list of detections
+        """
+        raise NotImplementedError(
+            "This predictor does not support appearance feature computation"
+        )

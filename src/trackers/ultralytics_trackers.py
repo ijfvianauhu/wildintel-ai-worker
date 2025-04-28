@@ -1,9 +1,12 @@
 import argparse
 from dataclasses import dataclass
-from predictors.base import Bbox, SingleFrameDetections
+from predictors.base import AIPredictor, Bbox, SingleFrameDetections
 from .base_tracker import BaseTracker, MultiFrameDetections, DetectedObject
 import numpy as np
 from ultralytics.trackers import BYTETracker, BOTSORT
+import logging
+
+logger = logging.getLogger(__name__)
 
 
 class DetectedObjectsCollection:
@@ -49,13 +52,15 @@ class TrackerInput:
 class BaseUltralyticsTracker(BaseTracker):
     tracker: BYTETracker | BOTSORT
 
-    def __init__(self):
+    def __init__(self, predictor: AIPredictor | None = None):
         super().__init__()
         self.current_frame = 0
         self.detected_objects = DetectedObjectsCollection()
         self.tracker = None
+        self.predictor = predictor
+        self.use_reid = False
 
-    def process_frame(self, detections: SingleFrameDetections, _frame: np.ndarray):
+    def process_frame(self, detections: SingleFrameDetections, frame: np.ndarray):
         self.current_frame += 1
         self.detected_objects.set_frame(self.current_frame)
         detections = detections.without_zero_area_bboxes()
@@ -69,7 +74,16 @@ class BaseUltralyticsTracker(BaseTracker):
             tracker_input.xywh[i] = detection.bbox.to_yolo_bbox()
             tracker_input.cls[i] = detection.class_id
             tracker_input.conf[i] = detection.score
-        tracked_objects = self.tracker.update(tracker_input)
+        if self.use_reid:
+            bboxes = [detection.bbox for detection in detections.detections]
+            appearance_features = self.predictor.compute_appearance_features(
+                frame, bboxes
+            )
+        else:
+            appearance_features = None
+        tracked_objects = self.tracker.update(
+            tracker_input, img=frame, feats=appearance_features
+        )
         for obj in tracked_objects:
             [x1, y1, x2, y2, track_id, score, cls, idx] = obj
             bbox = Bbox.from_xyxy((x1, y1, x2, y2))
@@ -93,8 +107,11 @@ class ByteTrackUltralyticsTracker(BaseUltralyticsTracker):
 class BotSortUltralyticsTracker(BaseUltralyticsTracker):
     tracker: BOTSORT
 
-    def __init__(self, args=None):
-        super().__init__()
+    def __init__(self, args=None, predictor: AIPredictor | None = None):
+        super().__init__(predictor=predictor)
+        self.use_reid = True
         if args is None:
             args = argparse.Namespace()
+        logger.info("Initializing BOTSORT")
         self.tracker = BOTSORT(args)
+        logger.info("BOTSORT initialized")

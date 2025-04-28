@@ -468,7 +468,9 @@ class BatchPredictionProcessor:
             logger.info("Using configured tracker")
             tracker_type = tracker_config.pop("tracker_type", None)
             logger.info("Creating tracker", tracker_type=tracker_type)
-            tracker = TrackerFactory.create_tracker(tracker_type, tracker_config)
+            tracker = TrackerFactory.create_tracker(
+                tracker_type, tracker_config, predictor=predictor
+            )
 
         with tempfile.TemporaryDirectory() as tmp_dir:
             tmp_file = Path(tmp_dir) / f"{resource.id}.bin"

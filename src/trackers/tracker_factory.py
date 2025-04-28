@@ -1,4 +1,5 @@
 from trackers.base_tracker import BaseTracker
+from predictors.base import AIPredictor
 import argparse
 
 DEFAULT_TRACKER_TYPE = "bytetrack_ultralytics"
@@ -73,12 +74,14 @@ class TrackerFactory:
         # ReID model related thresh (not supported yet by Ultralytics)
         "proximity_thresh": 0.5,
         "appearance_thresh": 0.25,
-        "with_reid": False,
+        "with_reid": True,
     }
 
     @staticmethod
     def create_tracker(
-        tracker_type: str | None, tracker_config: dict = {}
+        tracker_type: str | None,
+        tracker_config: dict = {},
+        predictor: AIPredictor | None = None,
     ) -> BaseTracker:
         if tracker_type is None:
             tracker_type = DEFAULT_TRACKER_TYPE
@@ -88,8 +91,9 @@ class TrackerFactory:
 
             # Merge default config with user-provided config
             config = {**TrackerFactory.BOTSORT_ULTRALYTICS_CONFIG, **tracker_config}
+            config["model"] = "auto"  # we are using features from predictor
             args = argparse.Namespace(**config)
-            return BotSortUltralyticsTracker(args)
+            return BotSortUltralyticsTracker(args, predictor=predictor)
 
         elif tracker_type == "bytetrack" or tracker_type == "bytetrack_ultralytics":
             from trackers.ultralytics_trackers import ByteTrackUltralyticsTracker
