@@ -7,7 +7,6 @@ import tempfile
 from typing import Dict, List, Optional
 import cv2
 
-import supervision as sv
 
 import structlog
 from celery import Celery, Task
@@ -26,7 +25,6 @@ from tenacity import (
     RetryError,
 )
 from api_models import (
-    DetectedObjects,
     ModelInfo,
     Predictions,
     ProcesingStatus,
@@ -40,11 +38,9 @@ from api_models import (
 )
 from predictors.predictor_factory import AIPredictorFactory
 
-from predictors.base import AIPredictor, Bbox, SingleFrameDetections
+from predictors.base import AIPredictor, Bbox
 from celery.utils.log import get_task_logger
 
-from predictors.utils import remove_zero_area_bboxes, trapperai_results_to_supervision
-from trackers.bytetrack import ByteTrackTracker
 from trackers.majority_voting_tracker import MajorityVotingTracker
 from trackers.tracker_factory import TrackerFactory
 
