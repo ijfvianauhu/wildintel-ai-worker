@@ -71,7 +71,7 @@ class TrackerFactory:
         "fuse_score": True,  # Whether to fuse confidence scores with the iou distances before matching
         # BoT-SORT settings
         "gmc_method": "sparseOptFlow",
-        # ReID model related thresh (not supported yet by Ultralytics)
+        # ReID model related thresh
         "proximity_thresh": 0.5,
         "appearance_thresh": 0.25,
         "with_reid": True,
