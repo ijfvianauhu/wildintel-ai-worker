@@ -1,3 +1,9 @@
+### 29.04.2025
+
+* Added support for newer DeerAI 2.0 model;
+* Upgraded venv (ultralytics, timm, onnxruntime);
+
+
 ### 04.03.2025
 
 * Added support for newer DeepFaune AI model:
