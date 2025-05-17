@@ -77,6 +77,9 @@ class MegaDetectorV6Predictor(AIPredictor):
                 verbose=False,
             )
 
+        if not detections:
+            return np.array([])
+
         model = self.reid_model
         detections_xyxy = np.array([bbox.to_xyxy() for bbox in detections])
         feats = model(
