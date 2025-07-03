@@ -62,7 +62,7 @@ class MajorityVotingTracker(BaseTracker):
                     ClassWithConfidence(
                         class_id=detection.class_id,
                         confidence=detection.score,
-                        iou=iou,
+                        iou=best_iou,
                     )
                 )
             else:
