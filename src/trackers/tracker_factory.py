@@ -83,11 +83,14 @@ class TrackerFactory:
     @staticmethod
     def create_tracker(
         tracker_type: str | None,
-        tracker_config: dict = {},
+        tracker_config: dict | None = None,
         predictor: AIPredictor | None = None,
     ) -> BaseTracker:
         if tracker_type is None:
             tracker_type = DEFAULT_TRACKER_TYPE
+
+        if tracker_config is None:
+            tracker_config = {}
 
         if tracker_type == "botsort" or tracker_type == "botsort_ultralytics":
             from trackers.ultralytics_trackers import BotSortUltralyticsTracker
