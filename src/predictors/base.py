@@ -169,7 +169,6 @@ class AIPredictor:
             "This predictor does not support prediction without existing objects"
         )
 
-    @abstractmethod
     def predict_with_existing_objects(
         self, image_matrix: np.array, detected_objects: Optional[List[float]] = None
     ) -> SingleFrameDetections:
