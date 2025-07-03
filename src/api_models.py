@@ -24,7 +24,7 @@ class ProcessingStage(enum.Enum):
     FINISHED = 400
 
 
-class ProcesingStatus(enum.Enum):
+class ProcessingStatus(enum.Enum):
     CREATED = 100
     IN_PROGRESS = 200
     SUCCEEDED = 300
@@ -72,7 +72,7 @@ class ResourceBatch(BaseModel):
     id: str
     resources: List[ResourceInfo]
     processing_stage: StatusDto[ProcessingStage]
-    processing_status: StatusDto[ProcesingStatus]
+    processing_status: StatusDto[ProcessingStatus]
     job: MinimalPredictionJob
 
 

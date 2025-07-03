@@ -27,7 +27,7 @@ from tenacity import (
 from api_models import (
     ModelInfo,
     Predictions,
-    ProcesingStatus,
+    ProcessingStatus,
     ProcessingStage,
     ResourceBatch,
     ResourceInfo,
@@ -253,7 +253,7 @@ class TrapperAIClient:
         )
 
     def update_batch_processing_status(
-        self, batch_id: str, new_status: ProcesingStatus, error_msg: str = ""
+        self, batch_id: str, new_status: ProcessingStatus, error_msg: str = ""
     ):
         self._patch(
             f"/api/resource_batches/{batch_id}/",
@@ -371,7 +371,7 @@ class BatchPredictionProcessor:
         log.info("Fetching resource batch data")
         batch = client.fetch_batch_data(batch_id)
 
-        if batch.processing_status.value == ProcesingStatus.CANCELED:
+        if batch.processing_status.value == ProcessingStatus.CANCELED:
             log.info("This batch was cancelled, skipping!")
 
         log.info("Fetching prediction model info")
@@ -561,7 +561,7 @@ class BatchPredictionProcessor:
     def report_failure(self, batch_id: str, exception: Exception | str):
         self.client.refresh_token()
         self.client.update_batch_processing_status(
-            batch_id, ProcesingStatus.FAILED, str(exception)
+            batch_id, ProcessingStatus.FAILED, str(exception)
         )
 
 
