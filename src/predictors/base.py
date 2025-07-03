@@ -1,7 +1,7 @@
 import numpy as np
 from abc import abstractmethod
 from typing import List, Optional, Tuple, TypedDict
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from structlog import get_logger
 
 logger = get_logger(__name__)
@@ -101,7 +101,7 @@ class TrapperDetection(TypedDict):
 
 
 class SingleFrameDetections(BaseModel):
-    detections: List[Detection] = []
+    detections: List[Detection] = Field(default_factory=list)
 
     @staticmethod
     def from_trapper_detections(detections: dict) -> "SingleFrameDetections":
