@@ -1,5 +1,5 @@
 from abc import abstractmethod
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 import numpy as np
 
 from predictors.base import Detection, SingleFrameDetections, Bbox
@@ -13,7 +13,7 @@ class DetectedObject(BaseModel):
 
 
 class MultiFrameDetections(BaseModel):
-    objects: list[DetectedObject] = []
+    objects: list[DetectedObject] = Field(default_factory=list)
 
     def to_trapper_detections(self) -> dict:
         bboxes = []
