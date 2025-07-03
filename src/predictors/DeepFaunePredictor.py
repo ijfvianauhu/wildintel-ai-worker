@@ -1,4 +1,10 @@
-from predictors.base import AIPredictor, SingleFrameDetections
+from predictors.base import (
+    AIPredictor,
+    Bbox,
+    ClassConfidence,
+    Detection,
+    SingleFrameDetections,
+)
 from predictors.utils import trapper2yolo_bbox, yolo2pixels_bbox, crop_square_cv_to_pil
 
 import numpy as np
@@ -12,6 +18,10 @@ import torch
 import torch.nn as nn
 from torch import tensor
 from torchvision.transforms import InterpolationMode, transforms
+
+from structlog import get_logger
+
+logger = get_logger(__name__)
 
 
 class DeepFauneDetectionPredictor(AIPredictor):
@@ -187,45 +197,52 @@ class DeepFauneClassificationPredictor(AIPredictor):
         DeepFaune species model predict animal class for each individual crop
         """
 
-        all_boxes = []
-        all_scores = []
-        all_classes = []
+        detections: List[Detection] = []
 
-        if detected_objects:
-            for trapper_bbox in detected_objects:
-                # Empty bboxes is possible when human or vehicle was detected
-                # by detection step or the image is empty
-                if trapper_bbox:
-                    # Convert Trapper bbox to YOLO bbox format
-                    yolo_bbox = trapper2yolo_bbox(trapper_bbox)
+        if detected_objects is None:
+            logger.warning("[DeepFaune] Classifier expect to work with bboxes")
+            return SingleFrameDetections(detections=detections)
 
-                    # Convert YOLO bbox format to pixels
-                    pixels_bbox = yolo2pixels_bbox(image_matrix, yolo_bbox)
+        for trapper_bbox in detected_objects:
+            # Empty bboxes is possible when human or vehicle was detected
+            # by detection step or the image is empty
+            if trapper_bbox:
+                # Convert Trapper bbox to YOLO bbox format
+                yolo_bbox = trapper2yolo_bbox(trapper_bbox)
 
-                    # Convert pixels to Trapper bbox
-                    w0 = pixels_bbox[1] / image_matrix.shape[0]
-                    w1 = pixels_bbox[0] / image_matrix.shape[1]
-                    w2 = pixels_bbox[3] / image_matrix.shape[0]
-                    w4 = pixels_bbox[2] / image_matrix.shape[1]
-                    new_trapper_bbox = [w0, w1, w2, w4]
+                # Convert YOLO bbox format to pixels
+                pixels_bbox = yolo2pixels_bbox(image_matrix, yolo_bbox)
 
-                    # Crop image as square based on pixels
-                    cropped_image = crop_square_cv_to_pil(image_matrix, pixels_bbox)
+                # Convert pixels to Trapper bbox
+                w0 = pixels_bbox[1] / image_matrix.shape[0]
+                w1 = pixels_bbox[0] / image_matrix.shape[1]
+                w2 = pixels_bbox[3] / image_matrix.shape[0]
+                w4 = pixels_bbox[2] / image_matrix.shape[1]
+                new_trapper_bbox = [w0, w1, w2, w4]
 
-                    batch_tensor = self.preprocess_image(cropped_image)
-                    scores = self.predict_on_batch(batch_tensor)
-                    species_max_confidence = np.argmax(scores[0, :])
+                # Crop image as square based on pixels
+                cropped_image = crop_square_cv_to_pil(image_matrix, pixels_bbox)
 
-                    all_boxes.append(new_trapper_bbox)
-                    all_scores.append(float(scores[0][species_max_confidence]))
-                    all_classes.append(species_max_confidence)
-        else:
-            # raise NotImplementedError("[DeepFaune] Classifier expect to work with bboxes")
-            print("[DeepFaune] Classifier expect to work with bboxes")
-            return SingleFrameDetections.from_trapper_detections(
-                {"bboxes": [], "scores": [], "classes": []}
-            )
+                batch_tensor = self.preprocess_image(cropped_image)
+                scores = self.predict_on_batch(batch_tensor)
+                species_max_confidence = np.argmax(scores[0, :])
 
-        return SingleFrameDetections.from_trapper_detections(
-            {"bboxes": all_boxes, "scores": all_scores, "classes": all_classes}
-        )
+                bbox = Bbox.from_xyxy(new_trapper_bbox)
+                score = float(scores[0][species_max_confidence])
+                class_id = species_max_confidence
+                all_classes = []
+                for class_id, confidence in enumerate(scores[0]):
+                    all_classes.append(
+                        ClassConfidence(class_id=class_id, confidence=confidence)
+                    )
+
+                detections.append(
+                    Detection(
+                        bbox=bbox,
+                        score=score,
+                        class_id=class_id,
+                        all_classes=all_classes,
+                    )
+                )
+
+        return SingleFrameDetections(detections=detections)
