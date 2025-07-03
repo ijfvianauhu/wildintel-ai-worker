@@ -38,7 +38,7 @@ class MultiFrameDetections(BaseModel):
     def get_first_frame_detected_objects(self) -> SingleFrameDetections:
         detections = SingleFrameDetections()
         for obj in self.objects:
-            if obj.bboxes[0] is not None:
+            if obj.bboxes and obj.bboxes[0] is not None:
                 detection = Detection(
                     bbox=obj.bboxes[0],
                     score=obj.confidence_per_frame[0],
