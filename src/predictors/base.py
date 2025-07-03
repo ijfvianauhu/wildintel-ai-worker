@@ -82,10 +82,16 @@ class Bbox(BaseModel):
         return intersection / union
 
 
+class ClassConfidence(BaseModel):
+    class_id: float
+    confidence: float
+
+
 class Detection(BaseModel):
     bbox: Bbox
     score: float
     class_id: float
+    all_classes: List[ClassConfidence] | None = None
 
 
 class TrapperDetection(TypedDict):
