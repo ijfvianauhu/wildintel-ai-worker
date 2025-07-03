@@ -1,4 +1,4 @@
-from predictors.base import AIPredictor
+from predictors.base import AIPredictor, SingleFrameDetections
 
 
 import numpy as np
@@ -27,7 +27,7 @@ class Yolov5Predictor(AIPredictor):
 
         self.image_size = image_size
 
-    def predict(self, image_matrix: np.array) -> dict:
+    def predict(self, image_matrix: np.array) -> SingleFrameDetections:
         results = self.model(image_matrix, size=self.image_size)
         predictions = results.pred[0].cpu()
         boxes = predictions[:, :4].detach().clone()
@@ -42,4 +42,6 @@ class Yolov5Predictor(AIPredictor):
         scores = predictions[:, 4].tolist()
         classes = predictions[:, 5].tolist()
 
-        return {"bboxes": boxes, "scores": scores, "classes": classes}
+        return SingleFrameDetections.from_trapper_detections(
+            {"bboxes": boxes, "scores": scores, "classes": classes}
+        )

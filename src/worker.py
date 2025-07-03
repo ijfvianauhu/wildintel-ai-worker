@@ -1,13 +1,12 @@
-import enum
 import hashlib
 import json
+import logging
 import os
 from pathlib import Path
-from typing import Dict, Generic, List, Optional, TypeVar
+import tempfile
+from typing import Dict, List, Optional
 import cv2
-import numpy as np
-from pydantic import BaseModel
-from pydantic.generics import GenericModel
+
 
 import structlog
 from celery import Celery, Task
@@ -17,11 +16,33 @@ import requests
 
 from urllib.parse import urljoin
 
-from tenacity import retry, stop_after_attempt, wait_fixed, RetryError
+from tenacity import (
+    before_log,
+    retry,
+    retry_if_not_exception_type,
+    stop_after_attempt,
+    wait_fixed,
+    RetryError,
+)
+from api_models import (
+    ModelInfo,
+    Predictions,
+    ProcessingStatus,
+    ProcessingStage,
+    ResourceBatch,
+    ResourceInfo,
+    ResourceProcessingResult,
+    ResourceProcessingResultList,
+    ResourceProcessingStatus,
+    TrapperDetectedObject,
+)
 from predictors.predictor_factory import AIPredictorFactory
 
-from predictors.base import AIPredictor
+from predictors.base import AIPredictor, Bbox
 from celery.utils.log import get_task_logger
+
+from trackers.majority_voting_tracker import MajorityVotingTracker
+from trackers.tracker_factory import TrackerFactory
 
 
 QUEUE_NAME_PREFIX = "trapper-ai-runtime"
@@ -39,89 +60,6 @@ logger: structlog.BoundLogger = structlog.wrap_logger(get_task_logger(__name__))
 @signals.task_prerun.connect
 def on_task_prerun(sender, task_id, task, args, kwargs, **_):
     structlog.contextvars.bind_contextvars(task_id=task_id, task_name=task.name)
-
-
-class ModelInfo(BaseModel):
-    id: str
-    model_file_hash: str
-    predictor_class: str
-    model_config: dict
-
-
-# Those values must match exactly values specified in TrapperAI
-class ProcessingStage(enum.Enum):
-    CREATED = 100
-    RESOURCE_DOWNLOADING = 200
-    RESOURCE_DOWNLOADING_FINISHED = 250
-    PREDICTION = 300
-    FINISHED = 400
-
-
-class ProcesingStatus(enum.Enum):
-    CREATED = 100
-    IN_PROGRESS = 200
-    SUCCEEDED = 300
-    FAILED = 400
-    CANCELED = 500
-
-
-class ResourceProcessingStage(enum.Enum):
-    INITIAL = 0
-    IMAGE_CRAWLING = 100
-    IMAGE_PREPROCESSING = 200
-    MODEL_PREDICTION = 300
-    FINISHED = 400
-
-
-class ResourceProcessingStatus(enum.Enum):
-    INITIAL = 0
-    IN_PROGRESS = 100
-    FINISHED = 200
-    FAILED = 300
-
-
-StatusT = TypeVar("StatusT")
-
-
-class StatusDto(GenericModel, Generic[StatusT]):
-    label: str
-    value: StatusT
-
-
-class ResourceInfo(BaseModel):
-    id: str
-    detected_objects: str
-    status: StatusDto[ResourceProcessingStatus]
-    stage: StatusDto[ResourceProcessingStage]
-
-
-class MinimalPredictionJob(BaseModel):
-    id: str
-    prediction_model_id: str
-
-
-class ResourceBatch(BaseModel):
-    id: str
-    resources: List[ResourceInfo]
-    processing_stage: StatusDto[ProcessingStage]
-    processing_status: StatusDto[ProcesingStatus]
-    job: MinimalPredictionJob
-
-
-class Predictions(BaseModel):
-    bboxes: List[List[float]]
-    scores: List[float]
-    classes: List[float]
-
-
-class ResourceProcessingResult(BaseModel):
-    id: str
-    errors: Optional[List[str]]
-    predictions: Optional[Predictions]
-
-
-class ResourceProcessingResultList(BaseModel):
-    __root__: List[ResourceProcessingResult]
 
 
 class TrapperAIClient:
@@ -173,13 +111,13 @@ class TrapperAIClient:
         except requests.RequestException:
             self.obtain_new_token()
 
-    @retry(stop=stop_after_attempt(5), wait=wait_fixed(1))
     def _get(
         self,
         endpoint: str,
         is_json=True,
         timeout: Optional[int] = None,
         streaming=False,
+        token_just_refreshed=False,
     ):
         response = requests.get(
             urljoin(self.trapperai_url, endpoint),
@@ -195,10 +133,16 @@ class TrapperAIClient:
                 status_code=response.status_code,
                 error=response.content,
             )
-            if response.status_code == 401:
+            if response.status_code == 401 and not token_just_refreshed:
                 logger.info("Request failed with 401, trying to refresh token")
                 self.refresh_token()
-                return self._get(endpoint, is_json, timeout)
+                return self._get(
+                    endpoint=endpoint,
+                    is_json=is_json,
+                    timeout=timeout,
+                    streaming=streaming,
+                    token_just_refreshed=True,
+                )
 
         response.raise_for_status()
 
@@ -209,7 +153,7 @@ class TrapperAIClient:
             return response.json()
         return response.content
 
-    def _post(self, endpoint: str, data: dict):
+    def _post(self, endpoint: str, data: dict, token_just_refreshed=False):
         response = requests.post(
             urljoin(self.trapperai_url, endpoint),
             json=data,
@@ -221,6 +165,11 @@ class TrapperAIClient:
                 "Error during communication with TrapperAI server",
                 error=response.json(),
             )
+
+        if response.status_code == 401 and not token_just_refreshed:
+            logger.info("Request failed with 401, trying to refresh token")
+            self.refresh_token()
+            return self._post(endpoint=endpoint, data=data, token_just_refreshed=True)
 
         response.raise_for_status()
 
@@ -243,17 +192,36 @@ class TrapperAIClient:
 
         return response.json()
 
+    @retry(
+        stop=stop_after_attempt(5),
+        wait=wait_fixed(1),
+        before=before_log(logger, logging.INFO),
+    )
     def fetch_batch_data(self, batch_id: str):
         data = self._get(f"/api/resource_batches/{batch_id}/")
         return ResourceBatch.parse_obj(data)
 
-    def fetch_image(self, resource_id: str):
-        data = self._get(
-            f"/api/resources/{resource_id}/image/", is_json=False, timeout=30
+    @retry(
+        stop=stop_after_attempt(5),
+        wait=wait_fixed(1),
+        before=before_log(logger, logging.INFO),
+    )
+    def fetch_resource_to_file(self, resource_id: str, file_path: Path):
+        response = self._get(
+            f"/api/resources/{resource_id}/image/",
+            is_json=False,
+            timeout=300,
+            streaming=True,
         )
+        with file_path.open("wb") as f:
+            for chunk in response.iter_content(chunk_size=4096):
+                f.write(chunk)
 
-        return cv2.imdecode(np.fromstring(data, np.uint8), cv2.IMREAD_COLOR)
-
+    @retry(
+        stop=stop_after_attempt(5),
+        wait=wait_fixed(1),
+        before=before_log(logger, logging.INFO),
+    )
     def fetch_model_info(self, model_id: str):
         data = self._get(f"/api/prediction_models/{model_id}/")
         return ModelInfo.parse_obj(data)
@@ -266,10 +234,14 @@ class TrapperAIClient:
             streaming=True,
         )
 
+    @retry(
+        stop=stop_after_attempt(3),
+        wait=wait_fixed(1),
+        before=before_log(logger, logging.INFO),
+    )
     def save_batch_results(
         self, batch_id: str, results: List[ResourceProcessingResult]
     ):
-        logger.info("save_batch_results", results=results)
         return self._post(
             f"/api/resource_batches/{batch_id}/save_results/",
             data=ResourceProcessingResultList(__root__=results).dict()["__root__"],
@@ -281,7 +253,7 @@ class TrapperAIClient:
         )
 
     def update_batch_processing_status(
-        self, batch_id: str, new_status: ProcesingStatus, error_msg: str = ""
+        self, batch_id: str, new_status: ProcessingStatus, error_msg: str = ""
     ):
         self._patch(
             f"/api/resource_batches/{batch_id}/",
@@ -298,7 +270,7 @@ class PredictionModelManager:
         self.loaded_models = dict()
         self.loaded_models_config = dict()
         self.loaded_models_file_hash = dict()
-        self.model_cache_dir = Path("/model_cache")
+        self.model_cache_dir = Path(os.environ.get("MODEL_CACHE_DIR", "/model_cache"))
         self.model_cache_dir.mkdir(exist_ok=True)
         self.factory = AIPredictorFactory()
 
@@ -379,15 +351,7 @@ class PredictionModelManager:
 prediction_model_manager = PredictionModelManager()
 
 
-class RunBatchPrediction(Task):
-    name = "trapperai_runtime.run_batch_prediction"
-    acks_late = True
-    autoretry_for = (Exception,)
-    retry_backoff = 5
-    retry_jitter = True
-    max_retries = 3
-    track_started = True
-
+class BatchPredictionProcessor:
     def __init__(self) -> None:
         super().__init__()
 
@@ -407,13 +371,14 @@ class RunBatchPrediction(Task):
         log.info("Fetching resource batch data")
         batch = client.fetch_batch_data(batch_id)
 
-        if batch.processing_status.value == ProcesingStatus.CANCELED:
+        if batch.processing_status.value == ProcessingStatus.CANCELED:
             log.info("This batch was cancelled, skipping!")
 
         log.info("Fetching prediction model info")
         model_info = client.fetch_model_info(batch.job.prediction_model_id)
 
         log.info("Preparing predictor")
+        tracker_config = model_info.model_config.pop("tracker_config", {})
         predictor = prediction_model_manager.get_predictor(client, model_info)
 
         results = []
@@ -428,45 +393,32 @@ class RunBatchPrediction(Task):
             if resource.status.value != ResourceProcessingStatus.IN_PROGRESS:
                 log.warning("Invalid resource state, skipping", resource_id=resource.id)
 
-            log.info("Fetching resource image", resource_id=resource.id)
-            image = client.fetch_image(resource.id)
-            log.info("Resource image fetched", resource_id=resource.id)
-
-            log.info("Running prediction", resource_id=resource.id)
-
-            log.info(f"[DEBUG] RunBatchPrediction detected_objects: {resource.detected_objects}")
             try:
-                detected_objects = json.loads(resource.detected_objects)
-                # Species classification with bboxes (crop-based approach)
-                if detected_objects:
-                    bboxes = predictor.predict(
-                        image,
-                        detected_objects=detected_objects
-                    )
-                    log.info(f"[DEBUG] RunBatchPrediction Crop-based approach")
-                # Object detection or Species classification without bboxes (native image)
-                else:
-                    bboxes = predictor.predict(image)
-                    log.warning(f"[DEBUG] !!! Empty detected_objects !!!")
-                    log.info(f"[DEBUG] RunBatchPrediction Native approach")
-            except json.JSONDecodeError:
-                # In the case when detected objects can not be parsed from JSON use
-                # Object detection or Species classification without bboxes (native image)
-                bboxes = predictor.predict(image)
-                log.warning(f"[DEBUG] !!! JSONDecodeError in RunBatchPrediction !!!")
-                log.info(f"[DEBUG] RunBatchPrediction Native approach after exception")
+                result = self.process_resource(
+                    resource, batch, predictor, client, log, tracker_config
+                )
+                log.info(
+                    "Prediction for resource finished",
+                    resource_no=i + 1,
+                    batch_size=len(batch.resources),
+                    detected_objects=len(result.predictions.detected_objects),
+                )
+            except RetryError as e:
+                log.error(
+                    "RetryError", exc=e, resource_id=resource.id, resource_no=i + 1
+                )
+                err_str = str(e.last_attempt.result())
+                result = ResourceProcessingResult(id=resource.id, errors=[err_str])
+            except Exception as e:
+                log.error(
+                    "Error during resource processing",
+                    exc=e,
+                    resource_id=resource.id,
+                    resource_no=i + 1,
+                )
+                result = ResourceProcessingResult(id=resource.id, errors=[str(e)])
 
-            result = ResourceProcessingResult(
-                id=resource.id, predictions=Predictions.parse_obj(bboxes)
-            )
             results.append(result)
-
-            log.info(
-                "Prediction for resource finished",
-                resource_no=i + 1,
-                batch_size=len(batch.resources),
-                result=result,
-            )
 
         log.info("Saving processing results")
         client.save_batch_results(batch.id, results)
@@ -474,9 +426,161 @@ class RunBatchPrediction(Task):
 
         log.info("Batch processing finished")
 
+    @retry(
+        stop=stop_after_attempt(1),
+        wait=wait_fixed(1),
+        before=before_log(logger, logging.INFO),
+        retry=retry_if_not_exception_type(RetryError),
+    )
+    def process_resource(
+        self,
+        resource: ResourceInfo,
+        batch: ResourceBatch,
+        predictor: AIPredictor,
+        client: TrapperAIClient,
+        log: structlog.BoundLogger,
+        tracker_config: dict,
+    ):
+        existing_detected_objects = (
+            json.loads(resource.detected_objects) if resource.detected_objects else None
+        )
+        # existing_detected_objects is a list of dictionaries with (label, bboxes)
+        # we need to get list of bboxes for each frame
+
+        if existing_detected_objects is not None:
+            logger.info("Using majority voting tracker")
+            existing_detected_ocjects_parsed = []
+            for obj in existing_detected_objects:
+                bboxes = obj["bboxes"]
+                bboxes_parsed = []
+                for bbox in bboxes:
+                    if bbox is None:
+                        bboxes_parsed.append(None)
+                    else:
+                        bboxes_parsed.append(Bbox.from_yxhw(bbox))
+                existing_detected_ocjects_parsed.append(bboxes_parsed)
+            tracker = MajorityVotingTracker(existing_detected_ocjects_parsed)
+        else:
+            logger.info("Using configured tracker")
+            tracker_type = tracker_config.pop("tracker_type", None)
+            logger.info("Creating tracker", tracker_type=tracker_type)
+            tracker = TrackerFactory.create_tracker(
+                tracker_type, tracker_config, predictor=predictor
+            )
+
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            tmp_file = Path(tmp_dir) / f"{resource.id}.bin"
+            log.info("Fetching resource image", resource_id=resource.id)
+            client.fetch_resource_to_file(resource.id, tmp_file)
+            log.info("Resource image fetched", resource_id=resource.id)
+
+            vid = cv2.VideoCapture(str(tmp_file))
+            frames = int(vid.get(cv2.CAP_PROP_FRAME_COUNT))
+            log.info("Estimated number of frames", frames=frames)
+            if frames < 0:
+                frames = 1
+            log.info("Frames", frames=frames)
+            current_frame = 0
+            target_fps = batch.job.target_fps
+            current_fps = int(vid.get(cv2.CAP_PROP_FPS))
+            if not target_fps or target_fps > current_fps:
+                logger.info("Not downsampling frames", current_fps=current_fps)
+                frame_mod = 1
+            else:
+                frame_mod = current_fps // target_fps
+                logger.info(
+                    "Downsampling frames",
+                    current_fps=current_fps,
+                    target_fps=target_fps,
+                    frame_mod=frame_mod,
+                )
+            while True:
+                ret, frame = vid.read()
+                if not ret:
+                    break
+                if current_frame % frame_mod != 0:
+                    current_frame += 1
+                    continue
+                if existing_detected_objects is not None:
+                    current_frame_existing_objects = []
+                    for obj in existing_detected_objects:
+                        bboxes = obj["bboxes"]
+                        if len(bboxes) <= current_frame:
+                            continue
+                        bbox = bboxes[current_frame]
+                        if not bbox:
+                            continue
+                        current_frame_existing_objects.append(bbox)
+                else:
+                    current_frame_existing_objects = None
+                current_frame += 1
+                log.info("Frame", frame_no=current_frame, frames=frames)
+
+                if current_frame_existing_objects is None:
+                    predictions = predictor.predict(frame)
+                else:
+                    predictions = predictor.predict_with_existing_objects(
+                        frame, detected_objects=current_frame_existing_objects
+                    )
+                predictions.log_stats()
+                tracker.process_frame(predictions, frame)
+
+        logger.info("Getting detected objects")
+        detected_objects = tracker.get_detected_objects()
+        logger.info("Getting first frame detections")
+        first_frame_detections = (
+            detected_objects.get_first_frame_detected_objects().to_trapper_detections()
+        )
+        logger.info("Converting detected objects to TrapperDetectedObject")
+        trapper_detected_objects = []
+        for obj in detected_objects.objects:
+            det = TrapperDetectedObject(
+                bboxes=[],
+                confidence_per_frame=obj.confidence_per_frame,
+                confidence=obj.confidence,
+                class_id=obj.class_id,
+            )
+            for bbox in obj.bboxes:
+                if bbox is not None:
+                    det.bboxes.append(bbox.to_xyxy())
+                else:
+                    det.bboxes.append(None)
+            trapper_detected_objects.append(det)
+
+        predictions = Predictions(
+            bboxes=first_frame_detections["bboxes"],
+            scores=first_frame_detections["scores"],
+            classes=first_frame_detections["classes"],
+            detected_objects=trapper_detected_objects,
+        )
+
+        result = ResourceProcessingResult(id=resource.id, predictions=predictions)
+
+        return result
+
+    def report_failure(self, batch_id: str, exception: Exception | str):
+        self.client.refresh_token()
+        self.client.update_batch_processing_status(
+            batch_id, ProcessingStatus.FAILED, str(exception)
+        )
+
+
+class CeleryBatchPredictionTask(Task):
+    name = "trapperai_runtime.run_batch_prediction"
+    acks_late = True
+    autoretry_for = (Exception,)
+    retry_backoff = 5
+    retry_jitter = True
+    max_retries = 1
+    track_started = True
+    default_retry_delay = 15
+
+    def __init__(self) -> None:
+        self.processor = BatchPredictionProcessor()
+
     def run(self, batch_id: str):
         try:
-            self.process_batch(batch_id)
+            self.processor.process_batch(batch_id)
         except RetryError as e:
             # handle tenacity RetryError explicitly because it breaks celery autoretry
             logger.error("RetryError", exc=e)
@@ -484,11 +588,8 @@ class RunBatchPrediction(Task):
 
     def on_failure(self, exc, task_id, args, kwargs, einfo):
         logger.error("on_failure", task_id=task_id, args=args, kwargs=kwargs)
-        self.client.refresh_token()
         batch_id = kwargs["batch_id"]
-        self.client.update_batch_processing_status(
-            batch_id, ProcesingStatus.FAILED, str(exc)
-        )
+        self.processor.report_failure(batch_id, exc)
 
 
-app.register_task(RunBatchPrediction())
+app.register_task(CeleryBatchPredictionTask())

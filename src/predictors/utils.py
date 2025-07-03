@@ -10,7 +10,12 @@ from PIL import Image
 import torch
 import torchvision
 
+import supervision as sv
+
 import logging
+
+Bbox = Tuple[float, float, float, float]
+
 
 LOGGER = logging.getLogger(__name__)
 
@@ -72,9 +77,10 @@ def scale_coords(img1_shape, coords, img0_shape, ratio_pad=None):
         gain = min(
             img1_shape[0] / img0_shape[0], img1_shape[1] / img0_shape[1]
         )  # gain  = old / new
-        pad = (img1_shape[1] - img0_shape[1] * gain) / 2, (
-            img1_shape[0] - img0_shape[0] * gain
-        ) / 2  # wh padding
+        pad = (
+            (img1_shape[1] - img0_shape[1] * gain) / 2,
+            (img1_shape[0] - img0_shape[0] * gain) / 2,
+        )  # wh padding
     else:
         gain = ratio_pad[0][0]
         pad = ratio_pad[1]
@@ -196,12 +202,12 @@ def non_max_suppression(
     xc = prediction[..., 4] > conf_thres  # candidates
 
     # Checks
-    assert (
-        0 <= conf_thres <= 1
-    ), f"Invalid Confidence threshold {conf_thres}, valid values are between 0.0 and 1.0"
-    assert (
-        0 <= iou_thres <= 1
-    ), f"Invalid IoU {iou_thres}, valid values are between 0.0 and 1.0"
+    assert 0 <= conf_thres <= 1, (
+        f"Invalid Confidence threshold {conf_thres}, valid values are between 0.0 and 1.0"
+    )
+    assert 0 <= iou_thres <= 1, (
+        f"Invalid IoU {iou_thres}, valid values are between 0.0 and 1.0"
+    )
 
     # Settings
     # min_wh = 2  # (pixels) minimum box width and height
@@ -309,8 +315,7 @@ def trapper2yolo_bbox(
 
 
 def yolo2pixels_bbox(
-    image_matrix: np.array,
-    yolo_bbox: Tuple[float, float, float, float]
+    image_matrix: np.array, yolo_bbox: Tuple[float, float, float, float]
 ) -> Tuple[int, int, int, int]:
     """
     Function for transforming YOLO bbox to pixel coordinates.
@@ -328,8 +333,7 @@ def yolo2pixels_bbox(
 
 
 def crop_square_cv_to_pil(
-    image_matrix: np.array,
-    box: Tuple[int, int, int, int]
+    image_matrix: np.array, box: Tuple[int, int, int, int]
 ) -> Image.Image:
     """
     Function for image cropping return a new Image.
@@ -350,11 +354,39 @@ def crop_square_cv_to_pil(
     height, width, _ = image_matrix.shape
 
     cropped_image_cv = image_matrix[
-        max(0, int(y1)):min(int(y2), height),
-        max(0, int(x1)):min(int(x2), width)
+        max(0, int(y1)) : min(int(y2), height), max(0, int(x1)) : min(int(x2), width)
     ]
 
     # Convert to PIL BGR image
-    cropped_image = Image.fromarray(cropped_image_cv[:,:,(2, 1, 0)])
+    cropped_image = Image.fromarray(cropped_image_cv[:, :, (2, 1, 0)])
 
     return cropped_image
+
+
+def remove_zero_area_bboxes(results: dict):
+    bboxes = results["bboxes"]
+    scores = results["scores"]
+    classes = results["classes"]
+    results = {
+        "bboxes": [],
+        "scores": [],
+        "classes": [],
+    }
+    for bbox, score, class_id in zip(bboxes, scores, classes):
+        if bbox[2] - bbox[0] > 0 and bbox[3] - bbox[1] > 0:
+            results["bboxes"].append(bbox)
+            results["scores"].append(score)
+            results["classes"].append(class_id)
+    return results
+
+
+def trapperai_results_to_supervision(results: dict) -> sv.Detections:
+    bboxes = results["bboxes"]
+    scores = results["scores"]
+    classes = results["classes"]
+    detections = sv.Detections(
+        xyxy=np.asarray(bboxes).astype(np.float64).reshape(-1, 4),
+        confidence=np.asarray(scores).astype(np.float64),
+        class_id=np.asarray(classes).astype(int),
+    )
+    return detections

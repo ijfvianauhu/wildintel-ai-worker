@@ -1,9 +1,11 @@
-from predictors.base import AIPredictor
-from predictors.utils import (
-    trapper2yolo_bbox,
-    yolo2pixels_bbox,
-    crop_square_cv_to_pil
+from predictors.base import (
+    AIPredictor,
+    Bbox,
+    ClassConfidence,
+    Detection,
+    SingleFrameDetections,
 )
+from predictors.utils import trapper2yolo_bbox, yolo2pixels_bbox, crop_square_cv_to_pil
 
 import numpy as np
 from ultralytics import YOLO
@@ -16,7 +18,10 @@ import torch
 import torch.nn as nn
 from torch import tensor
 from torchvision.transforms import InterpolationMode, transforms
-from PIL import Image
+
+from structlog import get_logger
+
+logger = get_logger(__name__)
 
 
 class DeepFauneDetectionPredictor(AIPredictor):
@@ -36,7 +41,7 @@ class DeepFauneDetectionPredictor(AIPredictor):
         self.model = YOLO(model=weights_path)
         self.image_size = image_size
 
-    def predict(self, image_matrix: np.array) -> dict:
+    def predict(self, image_matrix: np.array) -> SingleFrameDetections:
         """
         YOLO-based DeepFaune object detection model predict objects classes
         """
@@ -64,7 +69,9 @@ class DeepFauneDetectionPredictor(AIPredictor):
             all_scores.extend(predictions[:, 4].tolist())
             all_classes.extend(predictions[:, 5].tolist())
 
-        return {"bboxes": all_boxes, "scores": all_scores, "classes": all_classes}
+        return SingleFrameDetections.from_trapper_detections(
+            {"bboxes": all_boxes, "scores": all_scores, "classes": all_classes}
+        )
 
 
 class DeepFauneBackboneModel(nn.Module):
@@ -91,7 +98,7 @@ class DeepFauneBackboneModel(nn.Module):
             self.BACKBONE,
             pretrained=False,
             num_classes=self.num_classes,
-            dynamic_img_size=True
+            dynamic_img_size=True,
         )
         self.backbone = self.BACKBONE
 
@@ -156,24 +163,24 @@ class DeepFauneClassificationPredictor(AIPredictor):
     """
 
     def __init__(self, weights_path, num_classes: int, crop_size: int):
-        self.model = DeepFauneBackboneModel(
-            num_classes=num_classes
-        )
+        self.model = DeepFauneBackboneModel(num_classes=num_classes)
         self.model.load_weights(weights_path)
 
-        self.transforms = transforms.Compose([
-            transforms.Resize(
-                size=(crop_size, crop_size),
-                interpolation=InterpolationMode.BICUBIC,
-                max_size=None,
-                antialias=None
-            ),
-            transforms.ToTensor(),
-            transforms.Normalize(
-                mean=tensor([0.4850, 0.4560, 0.4060]),
-                std=tensor([0.2290, 0.2240, 0.2250])
-            )
-        ])
+        self.transforms = transforms.Compose(
+            [
+                transforms.Resize(
+                    size=(crop_size, crop_size),
+                    interpolation=InterpolationMode.BICUBIC,
+                    max_size=None,
+                    antialias=None,
+                ),
+                transforms.ToTensor(),
+                transforms.Normalize(
+                    mean=tensor([0.4850, 0.4560, 0.4060]),
+                    std=tensor([0.2290, 0.2240, 0.2250]),
+                ),
+            ]
+        )
 
     def predict_on_batch(self, batch_tensor, with_softmax=True):
         return self.model.predict(batch_tensor, with_softmax)
@@ -183,48 +190,59 @@ class DeepFauneClassificationPredictor(AIPredictor):
 
         return preprocess_image.unsqueeze(dim=0)
 
-    def predict(self, image_matrix: np.array, detected_objects: Optional[List[dict]] = None) -> dict:
+    def predict_with_existing_objects(
+        self, image_matrix: np.array, detected_objects: Optional[List[float]] = None
+    ) -> SingleFrameDetections:
         """
         DeepFaune species model predict animal class for each individual crop
         """
 
-        all_boxes = []
-        all_scores = []
-        all_classes = []
+        detections: List[Detection] = []
 
-        if detected_objects:
-            for sample in detected_objects:
-                # Empty bboxes is possible when human or vehicle was detected
-                # by detection step or the image is empty
-                trapper_bbox = sample.get("bboxes", None)
-                if trapper_bbox:
-                    trapper_bbox = trapper_bbox[0]
+        if detected_objects is None:
+            logger.warning("[DeepFaune] Classifier expect to work with bboxes")
+            return SingleFrameDetections(detections=detections)
 
-                    # Convert Trapper bbox to YOLO bbox format
-                    yolo_bbox = trapper2yolo_bbox(trapper_bbox)
+        for trapper_bbox in detected_objects:
+            # Empty bboxes is possible when human or vehicle was detected
+            # by detection step or the image is empty
+            if trapper_bbox:
+                # Convert Trapper bbox to YOLO bbox format
+                yolo_bbox = trapper2yolo_bbox(trapper_bbox)
 
-                    # Convert YOLO bbox format to pixels
-                    pixels_bbox = yolo2pixels_bbox(image_matrix, yolo_bbox)
+                # Convert YOLO bbox format to pixels
+                pixels_bbox = yolo2pixels_bbox(image_matrix, yolo_bbox)
 
-                    # Convert pixels to Trapper bbox
-                    w0 = pixels_bbox[1] / image_matrix.shape[0]
-                    w1 = pixels_bbox[0] / image_matrix.shape[1]
-                    w2 = pixels_bbox[3] / image_matrix.shape[0]
-                    w4 = pixels_bbox[2] / image_matrix.shape[1]
-                    new_trapper_bbox = [w0, w1, w2, w4]
+                # Convert pixels to Trapper bbox
+                w0 = pixels_bbox[1] / image_matrix.shape[0]
+                w1 = pixels_bbox[0] / image_matrix.shape[1]
+                w2 = pixels_bbox[3] / image_matrix.shape[0]
+                w4 = pixels_bbox[2] / image_matrix.shape[1]
+                new_trapper_bbox = [w0, w1, w2, w4]
 
-                    # Crop image as square based on pixels
-                    cropped_image = crop_square_cv_to_pil(image_matrix, pixels_bbox)
+                # Crop image as square based on pixels
+                cropped_image = crop_square_cv_to_pil(image_matrix, pixels_bbox)
 
-                    batch_tensor = self.preprocess_image(cropped_image)
-                    scores = self.predict_on_batch(batch_tensor)
-                    species_max_confidence = np.argmax(scores[0, :])
+                batch_tensor = self.preprocess_image(cropped_image)
+                scores = self.predict_on_batch(batch_tensor)
+                species_max_confidence = np.argmax(scores[0, :])
 
-                    all_boxes.append(new_trapper_bbox)
-                    all_scores.append(float(scores[0][species_max_confidence]))
-                    all_classes.append(species_max_confidence)
-        else:
-            # raise NotImplementedError("[DeepFaune] Classifier expect to work with bboxes")
-            print("[DeepFaune] Classifier expect to work with bboxes")
+                bbox = Bbox.from_xyxy(new_trapper_bbox)
+                score = float(scores[0][species_max_confidence])
+                class_id = species_max_confidence
+                all_classes = []
+                for class_id, confidence in enumerate(scores[0]):
+                    all_classes.append(
+                        ClassConfidence(class_id=class_id, confidence=confidence)
+                    )
 
-        return {"bboxes": all_boxes, "scores": all_scores, "classes": all_classes}
+                detections.append(
+                    Detection(
+                        bbox=bbox,
+                        score=score,
+                        class_id=class_id,
+                        all_classes=all_classes,
+                    )
+                )
+
+        return SingleFrameDetections(detections=detections)

@@ -11,3 +11,5 @@ worker_prefetch_multiplier = 1
 # acknowledge tasks ofter finishing processing, not after starting
 # this should make jobs more resilient during worker crashes
 task_acks_late = True
+
+broker_connection_retry_on_startup = True

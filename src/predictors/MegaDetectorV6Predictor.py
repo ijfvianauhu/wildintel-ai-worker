@@ -1,7 +1,9 @@
-from predictors.base import AIPredictor
+import torch
+from predictors.base import AIPredictor, SingleFrameDetections, Bbox
 
 import numpy as np
 from ultralytics import YOLO
+from ultralytics.utils.plotting import save_one_box
 
 from pathlib import Path
 
@@ -15,15 +17,25 @@ class MegaDetectorV6Predictor(AIPredictor):
     """
 
     MODEL_FILE_EXTENSION = ".pt"
-    CONFIDENCE_THRESHOLD: float = 0.4 # TODO: need to be verified with MD creators
-    IOU_THRESHOLD: float = 0.7
-    AGNOSTIC_NMS: bool = True
+    DEFAULT_CONFIDENCE_THRESHOLD = 0.1
+    DEFAULT_IOU_THRESHOLD = 0.7
+    DEFAULT_AGNOSTIC_NMS = True
 
-    def __init__(self, weights_path: Path, image_size: int):
+    def __init__(
+        self,
+        weights_path: Path,
+        image_size: int,
+        confidence_threshold: float = DEFAULT_CONFIDENCE_THRESHOLD,
+        iou_threshold: float = DEFAULT_IOU_THRESHOLD,
+        agnostic_nms: bool = DEFAULT_AGNOSTIC_NMS,
+    ):
         self.model = YOLO(model=weights_path)
         self.image_size = image_size
+        self.confidence_threshold = confidence_threshold
+        self.iou_threshold = iou_threshold
+        self.agnostic_nms = agnostic_nms
 
-    def predict(self, image_matrix: np.array) -> dict:
+    def predict(self, image_matrix: np.array) -> SingleFrameDetections:
         """
         YOLO-based MegaDetector object detection model predict objects classes
         """
@@ -35,9 +47,9 @@ class MegaDetectorV6Predictor(AIPredictor):
         for result in self.model(
             image_matrix,
             imgsz=self.image_size,
-            conf=self.CONFIDENCE_THRESHOLD,
-            iou=self.IOU_THRESHOLD,
-            agnostic_nms=self.AGNOSTIC_NMS,
+            conf=self.confidence_threshold,
+            iou=self.iou_threshold,
+            agnostic_nms=self.agnostic_nms,
         ):
             predictions = result.boxes.data.cpu().numpy()
             boxes = predictions[:, :4].copy()
@@ -51,4 +63,29 @@ class MegaDetectorV6Predictor(AIPredictor):
             all_scores.extend(predictions[:, 4].tolist())
             all_classes.extend(predictions[:, 5].tolist())
 
-        return {"bboxes": all_boxes, "scores": all_scores, "classes": all_classes}
+        return SingleFrameDetections.from_trapper_detections(
+            {"bboxes": all_boxes, "scores": all_scores, "classes": all_classes}
+        )
+
+    def compute_appearance_features(
+        self, image_matrix: np.array, detections: list[Bbox]
+    ) -> np.array:
+        if not hasattr(self, "reid_model"):
+            self.reid_model = YOLO(model=self.model.ckpt_path)
+            self.reid_model(
+                embed=[len(self.model.model.model) - 2],
+                verbose=False,
+            )
+
+        if not detections:
+            return np.array([])
+
+        model = self.reid_model
+        detections_xyxy = np.array([bbox.to_xyxy() for bbox in detections])
+        feats = model(
+            [
+                save_one_box(det, image_matrix, save=False)
+                for det in torch.from_numpy(detections_xyxy)
+            ]
+        )
+        return feats
