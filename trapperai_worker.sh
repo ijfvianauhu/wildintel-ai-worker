@@ -2,7 +2,7 @@
 
 set -e
 
-export IMAGE_NAME=registry.gitlab.com/oscf/trapper-ai-worker
+export IMAGE_NAME=registry.gitlab.com/trapper-project/trapper-ai-worker
 
 COLOR_RED_BRIGHT='\033[1;31m'
 COLOR_GREEN_BRIGHT='\033[1;32m'
