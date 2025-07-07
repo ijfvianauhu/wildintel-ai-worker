@@ -1,7 +1,7 @@
 from predictors.base import AIPredictor, SingleFrameDetections
 from predictors.utils import trapper2yolo_bbox, yolo2pixels_bbox, crop_square_cv_to_pil
 
-import numpy as np
+from numpy.typing import NDArray
 from ultralytics import YOLO
 
 from pathlib import Path
@@ -20,7 +20,7 @@ class Yolov8Predictor(AIPredictor):
 
     def _predict(
         self,
-        image_matrix: np.array,
+        image_matrix: NDArray,
         all_boxes: List[Tuple[float, float, float, float]],
         all_scores: List[float],
         all_classes: List[float],
@@ -58,7 +58,9 @@ class Yolov8Predictor(AIPredictor):
         return self.predict_with_existing_objects(image_matrix, None)
 
     def predict_with_existing_objects(
-        self, image_matrix: np.array, detected_objects: Optional[List[float]] = None
+        self,
+        image_matrix: NDArray,
+        detected_objects: Optional[List[Tuple[float, float, float, float]]] = None,
     ) -> SingleFrameDetections:
         """
         YOLOv8-based model predict animal species classes

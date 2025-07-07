@@ -29,8 +29,11 @@ WORKDIR /code
 COPY pyproject.toml .
 
 # Install dependencies using uv
-RUN uv pip install -e ".[cpu]" --index-url https://pypi.org/simple && \
+RUN uv pip install -e ".[cpu]" --index-url https://pypi.org/simple --extra-index-url https://download.pytorch.org/whl/cpu && \
     rm -rf /root/.cache/pip/* /root/.cache/uv/*
+
+# Set matplotlib config directory to /tmp to avoid permission issues
+ENV MPLCONFIGDIR=/tmp
 
 FROM python:3.10-slim as runtime
 

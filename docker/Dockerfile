@@ -29,8 +29,11 @@ WORKDIR /code
 COPY pyproject.toml .
 
 # Install dependencies using uv
-RUN uv pip install -e ".[gpu]" --index-url https://pypi.org/simple && \
+RUN uv pip install -e ".[cuda]" --index-url https://pypi.org/simple --extra-index-url https://download.pytorch.org/whl/cu118 && \
     rm -rf /root/.cache/pip/* /root/.cache/uv/*
+
+# Set matplotlib config directory to /tmp to avoid permission issues
+ENV MPLCONFIGDIR=/tmp
 
 FROM nvidia/cuda:11.8.0-cudnn8-runtime-ubuntu22.04 as runtime
 

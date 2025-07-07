@@ -29,14 +29,19 @@ dependencies = [
 [project.optional-dependencies]
 dev = ["ipython"]
 
-cuda = ["torch==2.5.1+cu118", "torchvision==0.20.1+cu118", "yolov5==7.0.14"]
+cuda = [
+    "torch==2.5.1+cu118",
+    "torchvision==0.20.1+cu118",
+]
 
-cpu = ["torch==2.5.1", "torchvision==0.20.1", "yolov5==7.0.14"]
+cpu = [
+    "torch==2.5.1",
+    "torchvision==0.20.1",
+]
 
 mps = [
     "torch==2.5.1",        # MPS support is included in the base package
     "torchvision==0.20.1",
-    "yolov5==7.0.14",
 ]
 
 [build-system]
@@ -51,7 +56,3 @@ packages = ["src"]
 
 [tool.uv]
 index-url = "https://pypi.org/simple"
-extra-index-urls = [
-    "https://download.pytorch.org/whl/cu118",
-    "https://download.pytorch.org/whl/nightly/cpu",
-]

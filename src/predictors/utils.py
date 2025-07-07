@@ -7,6 +7,7 @@ import numpy as np
 import cv2
 from PIL import Image
 
+from numpy.typing import NDArray
 import torch
 import torchvision
 
@@ -333,7 +334,7 @@ def yolo2pixels_bbox(
 
 
 def crop_square_cv_to_pil(
-    image_matrix: np.array, box: Tuple[int, int, int, int]
+    image_matrix: NDArray, box: Tuple[int, int, int, int]
 ) -> Image.Image:
     """
     Function for image cropping return a new Image.
