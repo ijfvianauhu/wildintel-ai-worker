@@ -1,5 +1,4 @@
-from click import Path
-
+from pathlib import Path
 from .Yolov5Predictor import Yolov5Predictor
 
 from .MegaDetectorV5Predictor import MegaDetectorV5Predictor

@@ -1,3 +1,4 @@
+import numpy as np
 from predictors.base import AIPredictor, SingleFrameDetections
 from predictors.utils import trapper2yolo_bbox, yolo2pixels_bbox, crop_square_cv_to_pil
 
@@ -5,7 +6,8 @@ from numpy.typing import NDArray
 from ultralytics import YOLO
 
 from pathlib import Path
-from typing import List, Tuple, Optional
+from typing import List, Tuple, Optional, Any, Union
+from PIL import Image
 
 
 class Yolov8Predictor(AIPredictor):
@@ -20,7 +22,7 @@ class Yolov8Predictor(AIPredictor):
 
     def _predict(
         self,
-        image_matrix: NDArray,
+        image_matrix: Union[NDArray[Any], Image.Image],
         all_boxes: List[Tuple[float, float, float, float]],
         all_scores: List[float],
         all_classes: List[float],
@@ -29,6 +31,9 @@ class Yolov8Predictor(AIPredictor):
         """
         Private function template for YOLO models execution
         """
+
+        if isinstance(image_matrix, Image.Image):
+            image_matrix = np.array(image_matrix)
 
         for result in self.model(
             image_matrix,
@@ -54,12 +59,12 @@ class Yolov8Predictor(AIPredictor):
 
         return all_boxes, all_scores, all_classes
 
-    def predict(self, image_matrix: np.array) -> SingleFrameDetections:
+    def predict(self, image_matrix: NDArray[Any]) -> SingleFrameDetections:
         return self.predict_with_existing_objects(image_matrix, None)
 
     def predict_with_existing_objects(
         self,
-        image_matrix: NDArray,
+        image_matrix: NDArray[Any],
         detected_objects: Optional[List[Tuple[float, float, float, float]]] = None,
     ) -> SingleFrameDetections:
         """

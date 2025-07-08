@@ -1,6 +1,6 @@
 import math
 import time
-
+from pathlib import Path
 from typing import Tuple
 
 import numpy as np
@@ -391,3 +391,29 @@ def trapperai_results_to_supervision(results: dict) -> sv.Detections:
         class_id=np.asarray(classes).astype(int),
     )
     return detections
+
+
+def download_file_from_url(url: str, dest_path: Path) -> None:
+    """Download a file from a URL to a destination path."""
+    import requests
+    from tqdm import tqdm
+
+    response = requests.get(url, stream=True)
+    response.raise_for_status()
+
+    total_size = int(response.headers.get("content-length", 0))
+    block_size = 8192
+
+    with (
+        open(dest_path, "wb") as f,
+        tqdm(
+            desc=f"Downloading {dest_path.name}",
+            total=total_size,
+            unit="iB",
+            unit_scale=True,
+            unit_divisor=1024,
+        ) as pbar,
+    ):
+        for data in response.iter_content(block_size):
+            size = f.write(data)
+            pbar.update(size)
