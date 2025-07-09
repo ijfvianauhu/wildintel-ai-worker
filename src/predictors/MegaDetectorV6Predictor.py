@@ -50,6 +50,7 @@ class MegaDetectorV6Predictor(AIPredictor):
             conf=self.confidence_threshold,
             iou=self.iou_threshold,
             agnostic_nms=self.agnostic_nms,
+            verbose=False,
         ):
             predictions = result.boxes.data.cpu().numpy()
             boxes = predictions[:, :4].copy()

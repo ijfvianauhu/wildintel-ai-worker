@@ -56,6 +56,7 @@ class DeepFauneDetectionPredictor(AIPredictor):
             conf=self.CONFIDENCE_THRESHOLD,
             iou=self.IOU_THRESHOLD,
             agnostic_nms=self.AGNOSTIC_NMS,
+            verbose=False,
         ):
             predictions = result.boxes.data.cpu().numpy()
             boxes = predictions[:, :4].copy()

@@ -5,14 +5,21 @@ import sys
 import torch
 import cv2
 import logging
+import warnings
 from pathlib import Path
 from predictors.predictor_factory import AIPredictorFactory
 from predictors.utils import download_file_from_url
 from predictors.base import SingleFrameDetections
+from typing import Optional
+
+# Suppress PyTorch autocast deprecation warning
+warnings.filterwarnings(
+    "ignore", category=FutureWarning, message=".*torch.cuda.amp.autocast.*"
+)
 
 # Configure logging
 logging.basicConfig(
-    level=logging.DEBUG,
+    level=logging.ERROR,  # Changed from DEBUG to ERROR
     format="%(asctime)s - %(name)s - %(levelname)s - %(message)s",
     datefmt="%Y-%m-%d %H:%M:%S",
 )
@@ -52,15 +59,34 @@ def download_model(url: str, path: Path) -> None:
         logger.info(f"Model already exists at {path}")
 
 
-def process_image(image_path: str, detector_model, classifier_model=None):
+def process_image(
+    image_path: str,
+    detector_model,
+    classifier_model=None,
+    existing_detections: Optional[SingleFrameDetections] = None,
+):
     """Process a single image with detection and optional classification"""
     image = cv2.imread(str(image_path))
     if image is None:
         logger.error(f"Failed to load image: {image_path}")
         return None
 
-    # Run detection
-    detections = detector_model.predict(image)
+    # Run detection or use existing detections
+    if existing_detections and hasattr(detector_model, "predict_with_existing_objects"):
+        # Filter detections above threshold if they exist
+        high_conf_detections = [
+            d for d in existing_detections.detections if d.score > 0.7
+        ]
+        if high_conf_detections:
+            detections = detector_model.predict_with_existing_objects(
+                image, [d.bbox.to_xyxy() for d in high_conf_detections]
+            )
+        else:
+            return None
+    else:
+        # Regular detection
+        detections = detector_model.predict(image)
+
     if not isinstance(detections, SingleFrameDetections):
         detections = SingleFrameDetections.from_trapper_detections(detections)
     logger.info(f"Found {len(detections.detections)} objects in {image_path}")

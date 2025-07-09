@@ -6,11 +6,17 @@ from pathlib import Path
 import tempfile
 from typing import Dict, List, Optional
 import cv2
+import warnings
 
 
 import structlog
 from celery import Celery, Task
 from celery import signals
+
+# Suppress PyTorch autocast deprecation warning
+warnings.filterwarnings(
+    "ignore", category=FutureWarning, message=".*torch.cuda.amp.autocast.*"
+)
 
 import requests
 
