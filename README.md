@@ -18,14 +18,14 @@
 
 ## Table of Contents
 
-[Overview](https://gitlab.com/oscf/trapper-ai-worker#-overview) |
-[Installation](https://gitlab.com/oscf/trapper-ai-worker#-installation) |
-[Demo](https://gitlab.com/oscf/trapper-ai-worker#-demo) |
-[Documentation](https://gitlab.com/oscf/trapper-ai-worker#-documentation) | 
-[Who is using TRAPPER?](https://gitlab.com/oscf/trapper-ai-worker#-who-is-using-trapper) | 
-[Funders and Partners](https://gitlab.com/oscf/trapper-ai-worker#-funders-and-partners) | 
-[Support](https://gitlab.com/oscf/trapper-ai-worker#-support) | 
-[License](https://gitlab.com/oscf/trapper-ai-worker#-license)
+[Overview](https://gitlab.com/trapper-project/trapper-ai-worker#-overview) |
+[Installation](https://gitlab.com/trapper-project/trapper-ai-worker#-installation) |
+[Demo](https://gitlab.com/trapper-project/trapper-ai-worker#-demo) |
+[Documentation](https://gitlab.com/trapper-project/trapper-ai-worker#-documentation) | 
+[Who is using TRAPPER?](https://gitlab.com/trapper-project/trapper-ai-worker#-who-is-using-trapper) | 
+[Funders and Partners](https://gitlab.com/trapper-project/trapper-ai-worker#-funders-and-partners) | 
+[Support](https://gitlab.com/trapper-project/trapper-ai-worker#-support) | 
+[License](https://gitlab.com/trapper-project/trapper-ai-worker#-license)
 
 ## 🐺 Overview
 
@@ -57,7 +57,7 @@ You will need to create `.env` file containing configuration options for Trapper
   for example by logging in using `docker login registry.gitlab.com`
 - `ACTIVE_BRANCH` optional; default: `master`; Branch to use for pulling images.
 - `COMPOSE_PROJECT_NAME` prefix used eg. for docker-compose container names, defaults to `trapper-ai-worker`
-- `IMAGE_NAME` defaults to `registry.gitlab.com/oscf/trapper-ai-worker`
+- `IMAGE_NAME` defaults to `registry.gitlab.com/trapper-project/trapper-ai-worker`
 - `TRAPPERAI_LOG_LEVEL` defaults to `info`
 - `DEV_MODE` if set to `1` project directory will be mounted as a docker volume. Gunicorn and celery workers will be restarted on each code change.
 - `MOUNT_VOLUMES` if set to `1` volumes will be mounted to local file system, otherwise mounted volumes will be used
@@ -119,4 +119,4 @@ We also have [TRAPPER Mailing List](https://groups.google.com/d/forum/trapper-pr
 
 ## 📜 License
 
-Read more in [TRAPPER License](https://gitlab.com/oscf/trapper-ai-worker/-/blob/main/LICENSE).
+Read more in [TRAPPER License](https://gitlab.com/trapper-project/trapper-ai-worker/-/blob/main/LICENSE).
