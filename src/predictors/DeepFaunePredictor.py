@@ -1,3 +1,5 @@
+from PIL.Image import Image
+from numpy.typing import NDArray
 from predictors.base import (
     AIPredictor,
     Bbox,
@@ -5,7 +7,12 @@ from predictors.base import (
     Detection,
     SingleFrameDetections,
 )
-from predictors.utils import trapper2yolo_bbox, yolo2pixels_bbox, crop_square_cv_to_pil
+from predictors.utils import (
+    get_device_torch,
+    trapper2yolo_bbox,
+    yolo2pixels_bbox,
+    crop_square_cv_to_pil,
+)
 
 import numpy as np
 from ultralytics import YOLO
@@ -37,11 +44,12 @@ class DeepFauneDetectionPredictor(AIPredictor):
     IOU_THRESHOLD: float = 0.7
     AGNOSTIC_NMS: bool = True
 
-    def __init__(self, weights_path: Path, image_size: int):
-        self.model = YOLO(model=weights_path)
+    def __init__(self, weights_path: Path, image_size: int, device: str = "auto"):
+        self.device = get_device_torch(device)
+        self.model = YOLO(model=weights_path).to(self.device)
         self.image_size = image_size
 
-    def predict(self, image_matrix: np.array) -> SingleFrameDetections:
+    def predict(self, image_matrix: NDArray) -> SingleFrameDetections:
         """
         YOLO-based DeepFaune object detection model predict objects classes
         """
@@ -85,7 +93,7 @@ class DeepFauneBackboneModel(nn.Module):
 
     BACKBONE = "vit_large_patch14_dinov2.lvd142m"
 
-    def __init__(self, num_classes: int):
+    def __init__(self, num_classes: int, device: torch.device, image_size: int):
         """
         Constructor of classifier model
         """
@@ -99,11 +107,12 @@ class DeepFauneBackboneModel(nn.Module):
             self.BACKBONE,
             pretrained=False,
             num_classes=self.num_classes,
-            dynamic_img_size=True,
+            dynamic_img_size=False,
         )
         self.backbone = self.BACKBONE
 
-        self.device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+        self.device = device
+        self.image_size = image_size
 
     def forward(self, input):
         x = self.base_model(input)
@@ -115,9 +124,6 @@ class DeepFauneBackboneModel(nn.Module):
         :param test_loader: test dataloader: torch.utils.data.DataLoader
         :return: numpy array of predictions without soft max
         """
-        self.eval()
-
-        self.to(self.device)
 
         total_output = []
 
@@ -150,6 +156,13 @@ class DeepFauneBackboneModel(nn.Module):
                 )
             self.backbone = args["backbone"]
             self.load_state_dict(params["state_dict"])
+
+            self.base_model.set_input_size(
+                (self.image_size, self.image_size),
+            )
+
+            self.base_model.eval()
+            self.base_model.to(self.device)
         except Exception as e:
             print(f"[DeepFaune] Can't load checkpoint model because: {str(e)}")
             raise e
@@ -163,17 +176,28 @@ class DeepFauneClassificationPredictor(AIPredictor):
     https://plmlab.math.cnrs.fr/deepfaune/software/-/blob/master/classifTools.py#L55-74
     """
 
-    def __init__(self, weights_path, num_classes: int, crop_size: int):
-        self.model = DeepFauneBackboneModel(num_classes=num_classes)
+    def __init__(
+        self,
+        weights_path: Path,
+        num_classes: int,
+        crop_size: int,
+        device: str = "auto",
+    ):
+        self.device = get_device_torch(device)
+        self.model = DeepFauneBackboneModel(
+            num_classes=num_classes, device=self.device, image_size=crop_size
+        )
         self.model.load_weights(weights_path)
+
+        # model_input_dim = self.model.base_model.patch_embed.img_size[0]
+        model_input_dim = crop_size
 
         self.transforms = transforms.Compose(
             [
                 transforms.Resize(
-                    size=(crop_size, crop_size),
+                    size=(model_input_dim, model_input_dim),
                     interpolation=InterpolationMode.BICUBIC,
                     max_size=None,
-                    antialias=None,
                 ),
                 transforms.ToTensor(),
                 transforms.Normalize(
@@ -186,13 +210,15 @@ class DeepFauneClassificationPredictor(AIPredictor):
     def predict_on_batch(self, batch_tensor, with_softmax=True):
         return self.model.predict(batch_tensor, with_softmax)
 
-    def preprocess_image(self, cropped_image):
+    def preprocess_image(self, cropped_image: Image) -> torch.Tensor:
         preprocess_image = self.transforms(cropped_image)
 
-        return preprocess_image.unsqueeze(dim=0)
+        return preprocess_image.unsqueeze(dim=0)  # type: ignore
 
     def predict_with_existing_objects(
-        self, image_matrix: np.array, detected_objects: Optional[List[float]] = None
+        self,
+        image_matrix: NDArray,
+        detected_objects: Optional[list[tuple[float, float, float, float]]] = None,
     ) -> SingleFrameDetections:
         """
         DeepFaune species model predict animal class for each individual crop
@@ -219,7 +245,7 @@ class DeepFauneClassificationPredictor(AIPredictor):
                 w1 = pixels_bbox[0] / image_matrix.shape[1]
                 w2 = pixels_bbox[3] / image_matrix.shape[0]
                 w4 = pixels_bbox[2] / image_matrix.shape[1]
-                new_trapper_bbox = [w0, w1, w2, w4]
+                new_trapper_bbox = (w0, w1, w2, w4)
 
                 # Crop image as square based on pixels
                 cropped_image = crop_square_cv_to_pil(image_matrix, pixels_bbox)
@@ -241,9 +267,15 @@ class DeepFauneClassificationPredictor(AIPredictor):
                     Detection(
                         bbox=bbox,
                         score=score,
-                        class_id=class_id,
+                        class_id=float(class_id),
                         all_classes=all_classes,
                     )
                 )
 
         return SingleFrameDetections(detections=detections)
+
+    def requires_existing_detections(self) -> bool:
+        """
+        Check if the predictor requires existing detections
+        """
+        return True

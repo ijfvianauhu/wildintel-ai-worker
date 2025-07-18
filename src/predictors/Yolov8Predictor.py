@@ -1,6 +1,12 @@
 import numpy as np
+import torch
 from predictors.base import AIPredictor, SingleFrameDetections
-from predictors.utils import trapper2yolo_bbox, yolo2pixels_bbox, crop_square_cv_to_pil
+from predictors.utils import (
+    trapper2yolo_bbox,
+    yolo2pixels_bbox,
+    crop_square_cv_to_pil,
+    get_device,
+)
 
 from numpy.typing import NDArray
 from ultralytics import YOLO
@@ -16,8 +22,9 @@ class Yolov8Predictor(AIPredictor):
     IOU_THRESHOLD: float = 0.7
     AGNOSTIC_NMS: bool = True
 
-    def __init__(self, weights_path: Path, image_size: int):
-        self.model = YOLO(model=weights_path)
+    def __init__(self, weights_path: Path, image_size: int, device: str = "auto"):
+        self.device = get_device(device)
+        self.model = YOLO(model=weights_path).to(self.device)
         self.image_size = image_size
 
     def _predict(

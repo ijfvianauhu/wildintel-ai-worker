@@ -5,8 +5,9 @@ import json
 import logging
 import sys
 from pathlib import Path
-from typing import List, Dict, Any
+from typing import List, Dict, Any, Optional, Tuple
 import warnings
+import cv2
 
 from rich.console import Console
 from rich.panel import Panel
@@ -22,36 +23,139 @@ import time
 from statistics import mean, stdev
 
 from predictors.predictor_factory import AIPredictorFactory
-from predictors.utils import download_file_from_url
-from predictors.base import SingleFrameDetections
-from run_predictions import process_image, get_device
+from predictors.utils import download_file_from_url, get_device
+from predictors.base import AIPredictor, SingleFrameDetections
+
+PRIMARY_DETECTOR_MODEL = "md6_YOLOv10x"
 
 # Suppress PyTorch autocast deprecation warning
 warnings.filterwarnings(
     "ignore", category=FutureWarning, message=".*torch.cuda.amp.autocast.*"
 )
 
-# Configure logging and rich console
-logging.basicConfig(
-    level=logging.ERROR,
-    format="%(asctime)s - %(name)s - %(levelname)s - %(message)s",
-    datefmt="%Y-%m-%d %H:%M:%S",
-)
-# Set root logger to ERROR
-logging.getLogger().setLevel(logging.ERROR)
 
-# Disable other noisy loggers
-for logger_name in ["PIL", "matplotlib", "urllib3", "requests", "torch", "tqdm"]:
-    logging.getLogger(logger_name).setLevel(logging.ERROR)
+def configure_logging(log_level: str = "ERROR"):
+    """Configure logging with the specified level"""
+    # Convert string to logging level
+    numeric_level = getattr(logging, log_level.upper(), None)
+    if not isinstance(numeric_level, int):
+        raise ValueError(f"Invalid log level: {log_level}")
+
+    # Configure root logger
+    logging.basicConfig(
+        level=numeric_level,
+        format="%(asctime)s - %(name)s - %(levelname)s - %(message)s",
+        datefmt="%Y-%m-%d %H:%M:%S",
+        force=True,  # Force reconfiguration
+    )
+
+    # Set root logger level
+    logging.getLogger().setLevel(numeric_level)
+
+    # Configure other noisy loggers (only suppress if log level is higher than INFO)
+    if numeric_level >= logging.WARNING:
+        for logger_name in [
+            "PIL",
+            "matplotlib",
+            "urllib3",
+            "requests",
+            "torch",
+            "tqdm",
+        ]:
+            logging.getLogger(logger_name).setLevel(logging.ERROR)
+
 
 logger = logging.getLogger(__name__)
 console = Console()
 
+# Supported file extensions
+IMAGE_EXTENSIONS = {".jpg", ".jpeg", ".png"}
+VIDEO_EXTENSIONS = {".mp4", ".avi", ".mov"}
+
+
+def process_media(
+    file_path: str,
+    detector_model: AIPredictor,
+    target_fps: int | None = None,
+    existing_detections: Optional[list[SingleFrameDetections]] = None,
+):
+    """Process an image or video file with detection.
+    Uses cv2.VideoCapture for both media types for consistency."""
+
+    cap = cv2.VideoCapture(str(file_path))
+    if not cap.isOpened():
+        logger.error(f"Failed to load media: {file_path}")
+        return None
+
+    # Get frame count and FPS settings
+    frames = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
+    if frames < 2:  # This is an image
+        frames = 1
+        frame_mod = 1
+    else:  # This is a video
+        current_fps = int(cap.get(cv2.CAP_PROP_FPS))
+        if not target_fps or target_fps > current_fps:
+            logger.info(f"Using original video FPS: {current_fps}")
+            frame_mod = 1
+        else:
+            frame_mod = current_fps // target_fps
+            logger.info(
+                f"Downsampling frames - Original FPS: {current_fps}, Target FPS: {target_fps}, Frame mod: {frame_mod}"
+            )
+
+    frame_count = 0
+    processed_count = 0
+
+    while cap.isOpened():
+        ret, frame = cap.read()
+        if not ret:
+            break
+
+        frame_count += 1
+        # Skip frames based on target FPS
+        if frame_count % frame_mod != 0:
+            continue
+
+        processed_count += 1
+        logger.info(f"Processing frame {frame_count} of {file_path}")
+
+        # Get existing high confidence detections if available
+        existing_boxes = None
+        frame_existing_detections = None
+        if existing_detections:
+            frame_existing_detections = existing_detections[processed_count - 1]
+
+        if frame_existing_detections:
+            high_conf_detections = [
+                d for d in frame_existing_detections.detections if d.score > 0.7
+            ]
+            if high_conf_detections:
+                existing_boxes = [d.bbox.to_xyxy() for d in high_conf_detections]  # type: ignore
+
+        # Run detection with existing boxes if available
+        if detector_model.requires_existing_detections():
+            detections = detector_model.predict_with_existing_objects(
+                frame, existing_boxes
+            )
+        else:
+            detections = detector_model.predict(frame)
+
+        if not isinstance(detections, SingleFrameDetections):
+            detections = SingleFrameDetections.from_trapper_detections(detections)
+
+        yield processed_count, detections
+
+    cap.release()
+
 
 class ModelTester:
-    def __init__(self):
-        self.image_detections: Dict[str, Dict[str, SingleFrameDetections]] = {}
+    def __init__(self, devices: List[str], target_fps: int | None = None):
+        self.detections: Dict[
+            str, Dict[str, Dict[str, list[SingleFrameDetections]]]
+        ] = {}  # device -> file -> model -> detections
         self.console = Console()
+        self.devices = devices
+        self.target_fps = target_fps
 
     def load_model_configs(self) -> Dict[str, Any]:
         """Load model configurations from JSON file"""
@@ -75,10 +179,14 @@ class ModelTester:
         model_code: str,
         model_config: Dict[str, Any],
         predictor_factory: AIPredictorFactory,
+        device: str,
     ) -> Any:
         """Initialize a model from its configuration"""
-        # Get the model extension from the predictor factory
-        model_extension = predictor_factory.get_model_file_extension()
+        # Get the model extension based on predictor class
+        if model_config["predictor_class"] == "DeerAIClassificationPredictor":
+            model_extension = ".onnx"
+        else:
+            model_extension = ".pt"
 
         model_path = Path("model_cache") / f"{model_code}{model_extension}"
         model_path.parent.mkdir(parents=True, exist_ok=True)
@@ -103,75 +211,105 @@ class ModelTester:
             predictor_class=model_config["predictor_class"],
             model_file_path=model_path,
             model_config=model_config["config"],
+            device=device,
         )
 
     def test_model(
         self,
         model_code: str,
         model: Any,
-        image_files: List[Path],
-        md6_detections: Dict[str, SingleFrameDetections] | None = None,
+        files: List[Path],
+        device: str,
+        existing_detections: Dict[str, list[SingleFrameDetections]] | None = None,
         progress: Progress | None = None,
     ) -> Dict[str, Any]:
-        """Test a single model on all image files with rich visualization"""
+        """Test a single model on all files with rich visualization"""
         self.console.print(
-            Panel(f"[bold blue]Testing Model: {model_code}[/]", expand=False)
+            Panel(
+                f"[bold blue]Testing Model: {model_code} on {device}[/]", expand=False
+            )
         )
 
         stats = {
-            "total_images": len(image_files),
-            "successful_images": 0,
-            "failed_images": 0,
+            "total_files": len(files),
+            "successful_files": 0,
+            "failed_files": 0,
             "total_detections": 0,
+            "total_frames": 0,
             "confidence_scores": [],
             "processing_times": [],
             "errors": [],
+            "device": device,
         }
 
-        # Create a task for this model's images if progress is provided
+        # Create a task for this model's files if progress is provided
         task = None
         if progress:
             task = progress.add_task(
-                f"[cyan]Processing {model_code}[/]", total=len(image_files)
+                f"[cyan]Processing {model_code} on {device}[/]", total=len(files)
             )
 
-        for image_path in image_files:
+        for file_path in files:
             if progress and task is not None:
-                progress.update(task, description=f"Processing {image_path.name}")
+                progress.update(task, description=f"Processing {file_path.name}")
 
             try:
                 start_time = time.time()
 
-                # Get existing detections if available
-                existing_detections = None
-                if md6_detections and str(image_path) in md6_detections:
-                    existing_detections = md6_detections[str(image_path)]
+                # Process file using unified process_media function
+                frame_count = 0
+                total_file_detections = 0
 
-                # Process image with unified logic
-                results = process_image(
-                    str(image_path), model, existing_detections=existing_detections
+                file_existing_detections = (
+                    existing_detections[str(file_path)] if existing_detections else None
                 )
 
-                processing_time = time.time() - start_time
-                stats["processing_times"].append(processing_time)
+                # Process frames
+                for frame_num, results in process_media(
+                    str(file_path),
+                    model,
+                    self.target_fps,
+                    existing_detections=file_existing_detections,
+                ):
+                    frame_count += 1
+                    if results:
+                        # Store detections for this frame
+                        if device not in self.detections:
+                            self.detections[device] = {}
+                        if str(file_path) not in self.detections[device]:
+                            self.detections[device][str(file_path)] = {}
+                        if model_code not in self.detections[device][str(file_path)]:
+                            self.detections[device][str(file_path)][model_code] = []
 
-                if results:
-                    # Store detections for this image and model
-                    if str(image_path) not in self.image_detections:
-                        self.image_detections[str(image_path)] = {}
-                    self.image_detections[str(image_path)][model_code] = results
+                        self.detections[device][str(file_path)][model_code].append(
+                            results
+                        )
+                        total_file_detections += len(results.detections)
+                        stats["confidence_scores"].extend(
+                            [d.score for d in results.detections]
+                        )
 
-                    stats["successful_images"] += 1
-                    stats["total_detections"] += len(results.detections)
-                    stats["confidence_scores"].extend(
-                        [d.score for d in results.detections]
+                if frame_count > 0:
+                    stats["successful_files"] += 1
+                    stats["total_frames"] += frame_count
+                    stats["total_detections"] += total_file_detections
+                    processing_time = time.time() - start_time
+                    stats["processing_times"].append(processing_time)
+                else:
+                    stats["failed_files"] += 1
+                    stats["errors"].append(f"No detections found for {file_path.name}")
+                    self.console.print(
+                        f"[red]Error processing {file_path.name}: No detections found[/]"
                     )
 
             except Exception as e:
-                stats["failed_images"] += 1
+                stats["failed_files"] += 1
                 stats["errors"].append(str(e))
                 self.console.print(
-                    f"[red]Error processing {image_path.name}: {str(e)}[/]"
+                    f"[red]Error processing {file_path.name}: {str(e)}[/]",
+                )
+                logger.error(
+                    f"Error processing {file_path.name}: {str(e)}", exc_info=True
                 )
 
             if progress and task is not None:
@@ -180,90 +318,103 @@ class ModelTester:
         if progress and task is not None:
             progress.remove_task(task)
 
-        self.console.print("[green]✓[/] Model testing completed\n")
+        self.console.print(
+            f"[green]✓[/] Model testing completed for {model_code} on {device} ({stats['successful_files']} successful files, {stats['failed_files']} failed files)\n"
+        )
         return stats
 
-    def display_summary(self, all_stats: Dict[str, Dict[str, Any]]):
-        """Display a summary of all model tests"""
+    def display_summary(self, all_stats: Dict[str, Dict[str, Dict[str, Any]]]):
+        """Display a summary of all model tests across devices"""
 
         # Create performance summary table
         perf_table = Table(title="Model Performance Summary")
         perf_table.add_column("Model", style="cyan")
+        perf_table.add_column("Device", style="magenta")
         perf_table.add_column("Success Rate", justify="right")
         perf_table.add_column("Total Detections", justify="right")
+        perf_table.add_column("Total Frames", justify="right")
         perf_table.add_column("Avg Confidence", justify="right")
-        perf_table.add_column("Failed Images", justify="right", style="red")
+        perf_table.add_column("Failed Files", justify="right", style="red")
 
         # Create timing statistics table
         time_table = Table(title="Processing Time Statistics (seconds)")
         time_table.add_column("Model", style="cyan")
-        time_table.add_column("Mean", justify="right")
-        time_table.add_column("Min", justify="right")
-        time_table.add_column("Max", justify="right")
-        time_table.add_column("StdDev", justify="right")
+        for device in self.devices:
+            time_table.add_column(device, justify="right", style="magenta")
 
-        for model_code, stats in all_stats.items():
-            success_rate = (stats["successful_images"] / stats["total_images"]) * 100
-            avg_confidence = (
-                mean(stats["confidence_scores"]) if stats["confidence_scores"] else 0
-            )
+        # Collect timing stats per model across devices
+        model_timing_stats = {}
+        for device, device_stats in all_stats.items():
+            for model_code, stats in device_stats.items():
+                if model_code not in model_timing_stats:
+                    model_timing_stats[model_code] = {}
+                if stats["processing_times"]:
+                    model_timing_stats[model_code][device] = mean(
+                        stats["processing_times"]
+                    )
+                else:
+                    model_timing_stats[model_code][device] = None
 
-            # Add performance stats
-            perf_table.add_row(
-                model_code,
-                f"{success_rate:.1f}%",
-                str(stats["total_detections"]),
-                f"{avg_confidence:.3f}",
-                str(stats["failed_images"]),
-            )
-
-            # Calculate timing statistics
-            if stats["processing_times"]:
-                mean_time = mean(stats["processing_times"])
-                min_time = min(stats["processing_times"])
-                max_time = max(stats["processing_times"])
-                try:
-                    std_time = stdev(stats["processing_times"])
-                except:
-                    std_time = 0.0
-
-                time_table.add_row(
-                    model_code,
-                    f"{mean_time:.3f}",
-                    f"{min_time:.3f}",
-                    f"{max_time:.3f}",
-                    f"{std_time:.3f}",
+        # Add rows to performance table
+        for device, device_stats in all_stats.items():
+            for model_code, stats in device_stats.items():
+                success_rate = (
+                    (stats["successful_files"] / stats["total_files"] * 100)
+                    if stats["total_files"] > 0
+                    else 0
                 )
-            else:
-                time_table.add_row(
-                    model_code,
-                    "N/A",
-                    "N/A",
-                    "N/A",
-                    "N/A",
+                avg_confidence = (
+                    mean(stats["confidence_scores"])
+                    if stats["confidence_scores"]
+                    else 0
                 )
+
+                perf_table.add_row(
+                    model_code,
+                    device,
+                    f"{success_rate:.1f}%",
+                    str(stats["total_detections"]),
+                    str(stats["total_frames"]),
+                    f"{avg_confidence:.3f}",
+                    str(stats["failed_files"]),
+                )
+
+        # Add rows to timing table
+        for model_code in model_timing_stats:
+            row = [model_code]
+            for device in self.devices:
+                timing = model_timing_stats[model_code].get(device)
+                row.append(f"{timing:.3f}" if timing is not None else "N/A")
+            time_table.add_row(*row)
 
         self.console.print(perf_table)
         self.console.print("\n")
         self.console.print(time_table)
 
         # Display error summary if any errors occurred
-        error_models = {
-            model: stats["errors"]
-            for model, stats in all_stats.items()
-            if stats["errors"]
-        }
+        error_models = {}
+        for device, device_stats in all_stats.items():
+            for model, stats in device_stats.items():
+                if stats["errors"]:
+                    if model not in error_models:
+                        error_models[model] = {}
+                    error_models[model][device] = stats["errors"]
+
         if error_models:
             self.console.print("\n[bold red]Error Summary:[/]")
             error_table = Table(show_header=True, header_style="bold red")
             error_table.add_column("Model")
+            error_table.add_column("Device")
             error_table.add_column("Errors")
 
-            for model, errors in error_models.items():
-                unique_errors = set(errors)
-                error_table.add_row(
-                    model, "\n".join(f"• {error}" for error in unique_errors)
-                )
+            for model, device_errors in error_models.items():
+                for device, errors in device_errors.items():
+                    unique_errors = set(errors)
+                    error_table.add_row(
+                        model,
+                        device,
+                        "\n".join(f"• {error}" for error in unique_errors),
+                    )
 
             self.console.print(error_table)
 
@@ -281,100 +432,87 @@ class ModelTester:
         # Sort each group alphabetically for consistency
         return sorted(md_models) + sorted(other_models)
 
-    def get_megadetector_results(self, image_path: str) -> SingleFrameDetections | None:
-        """Get filtered high-confidence MegaDetector results for an image"""
-        if image_path not in self.image_detections:
-            return None
-
-        # Find the first available MegaDetector results
-        for model_code, detections in self.image_detections[image_path].items():
-            if not model_code.startswith("md"):
-                continue
-
-            # Filter detections above 70% threshold
-            high_conf_detections = [d for d in detections.detections if d.score > 0.7]
-            if high_conf_detections:
-                return SingleFrameDetections(detections=high_conf_detections)
-
-        return None
-
     def get_available_detections(
-        self, model_code: str, image_files: List[Path]
-    ) -> Dict[str, SingleFrameDetections] | None:
+        self, files: List[Path], device: str
+    ) -> Dict[str, list[SingleFrameDetections]] | None:
         """Get available detections for a model if needed"""
-        if not model_code.startswith("dfc_"):
-            return None
 
         # For DeepFaune models, look for MegaDetector results
         md_detections = {}
-        for img_path in image_files:
-            str_path = str(img_path)
-            results = self.get_megadetector_results(str_path)
+        for file_path in files:
+            str_path = str(file_path)
+            results = self.get_megadetector_results(str_path, device)
             if results:
                 md_detections[str_path] = results
 
         return md_detections if md_detections else None
 
-    def store_model_detections(
-        self,
-        model_code: str,
-        stored_detections: Dict[str, Dict[str, SingleFrameDetections]],
-    ):
-        """Store detections from a model in the stored_detections dictionary"""
-        for img_path, model_results in self.image_detections.items():
-            if model_code not in model_results:
-                continue
-
-            if img_path not in stored_detections:
-                stored_detections[img_path] = {}
-            stored_detections[img_path][model_code] = model_results[model_code]
-
-    def create_error_stats(self, num_images: int, error: Exception) -> Dict[str, Any]:
+    def create_error_stats(
+        self, num_files: int, error: Exception, device: str
+    ) -> Dict[str, Any]:
         """Create error statistics for a failed model"""
         return {
-            "total_images": num_images,
-            "successful_images": 0,
-            "failed_images": num_images,
+            "total_files": num_files,
+            "successful_files": 0,
+            "failed_files": num_files,
             "total_detections": 0,
+            "total_frames": 0,
             "confidence_scores": [],
             "processing_times": [],
             "errors": [str(error)],
+            "device": device,
         }
+
+    def get_megadetector_results(
+        self, file_path: str, device: str
+    ) -> list[SingleFrameDetections] | None:
+        """Get filtered high-confidence MegaDetector results for a file"""
+        if device not in self.detections:
+            return None
+        if file_path not in self.detections[device]:
+            return None
+        if PRIMARY_DETECTOR_MODEL not in self.detections[device][file_path]:
+            return None
+
+        # Get the first frame's detections (frame 1 for images, first processed frame for videos)
+        frame_detections = self.detections[device][file_path][PRIMARY_DETECTOR_MODEL]
+
+        return frame_detections
 
     def run_single_model(
         self,
         model_code: str,
         model_config: Dict[str, Any],
-        image_files: List[Path],
+        files: List[Path],
         predictor_factory: AIPredictorFactory,
-        stored_detections: Dict[str, Dict[str, SingleFrameDetections]],
+        device: str,
         progress: Progress | None = None,
     ) -> Dict[str, Any]:
-        """Run a single model and collect its statistics"""
+        """Run a single model on all files and collect its statistics"""
         try:
-            model = self.initialize_model(model_code, model_config, predictor_factory)
-            available_detections = self.get_available_detections(
-                model_code, image_files
+            model = self.initialize_model(
+                model_code, model_config, predictor_factory, device
             )
+            available_detections = self.get_available_detections(files, device)
             stats = self.test_model(
-                model_code, model, image_files, available_detections, progress
+                model_code, model, files, device, available_detections, progress
             )
-            self.store_model_detections(model_code, stored_detections)
             return stats
         except Exception as e:
-            self.console.print(f"[red]Error running model {model_code}: {e}[/]")
-            return self.create_error_stats(len(image_files), e)
+            self.console.print(
+                f"[red]Error running model {model_code} on {device}: {e}[/]"
+            )
+            return self.create_error_stats(len(files), e, device)
 
     def run_models(
         self,
         models: Dict[str, Any],
-        image_files: List[Path],
+        files: List[Path],
         predictor_factory: AIPredictorFactory,
-    ) -> Dict[str, Dict[str, Any]]:
-        """Run all models in the correct order and collect statistics"""
-        all_stats = {}
+    ) -> Dict[str, Dict[str, Dict[str, Any]]]:
+        """Run all models in the correct order on all files and collect statistics"""
+        all_stats = {device: {} for device in self.devices}
         sorted_model_codes = self.sort_models(models)
-        stored_detections: Dict[str, Dict[str, SingleFrameDetections]] = {}
 
         with Progress(
             SpinnerColumn(),
@@ -383,83 +521,114 @@ class ModelTester:
             TaskProgressColumn(),
             console=self.console,
         ) as progress:
-            for model_code in sorted_model_codes:
-                all_stats[model_code] = self.run_single_model(
-                    model_code,
-                    models[model_code],
-                    image_files,
-                    predictor_factory,
-                    stored_detections,
-                    progress,
-                )
-
-        # Update instance detections with all stored results
-        self.image_detections = stored_detections
+            for device in self.devices:
+                for model_code in sorted_model_codes:
+                    all_stats[device][model_code] = self.run_single_model(
+                        model_code,
+                        models[model_code],
+                        files,
+                        predictor_factory,
+                        device,
+                        progress,
+                    )
 
         return all_stats
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Test all AI models on image files")
-    parser.add_argument(
-        "--image_dirs",
-        nargs="+",
-        default=["test_images"],
-        help="List of directories containing images to process",
-    )
-    parser.add_argument(
-        "--extensions",
-        default=".jpg,.jpeg",
-        help="Comma-separated list of file extensions to process (e.g., '.jpg,.jpeg,.png')",
+    """Main function to run model tests"""
+    parser = argparse.ArgumentParser(
+        description="Test AI models on sample images and videos"
     )
     parser.add_argument(
         "--models",
-        help="Comma-separated list of model codes to test. If not provided, all models will be tested.",
+        help="Specific models to test (e.g., md5_5a, md6_YOLOv9c)",
+        default=None,
+    )
+    parser.add_argument(
+        "--devices",
+        nargs="+",
+        choices=["auto", "cuda", "mps", "cpu"],
+        default=["auto"],
+        help="List of devices to use for model inference (default: auto)",
+    )
+    parser.add_argument(
+        "--target_fps",
+        type=int,
+        default=None,
+        help="Target FPS for video processing (default: use original video FPS)",
+    )
+    parser.add_argument(
+        "--include_videos",
+        action="store_true",
+        help="Include videos in the test",
+    )
+    parser.add_argument(
+        "--log_level",
+        choices=["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"],
+        default="ERROR",
+        help="Set the logging level (default: ERROR)",
     )
     args = parser.parse_args()
 
-    # Get device
-    device = get_device()
-    console.print(f"[blue]Using device:[/] {device}")
+    # Configure logging with the specified level
+    configure_logging(args.log_level)
 
-    # Create model tester instance
-    model_tester = ModelTester()
+    # Re-create logger after configuration
+    global logger
+    logger = logging.getLogger(__name__)
+
+    # Get test files
+    test_dirs = [Path("test_images"), Path("test_data_local")]
+    test_files = []
+    extensions = IMAGE_EXTENSIONS
+    if args.include_videos:
+        extensions |= VIDEO_EXTENSIONS
+    for test_dir in test_dirs:
+        for file in test_dir.glob("*"):
+            if file.suffix.lower() in extensions:
+                test_files.append(file)
+    test_files.sort()
+    print(f"Found {len(test_files)} files to process")
+
+    # Print device information
+    devices = [get_device(device) for device in args.devices]
+    print(f"Using devices: {', '.join(devices)}")
 
     # Load model configurations
-    models = model_tester.load_model_configs()
+    tester = ModelTester(devices=devices, target_fps=args.target_fps)
+    all_models = tester.load_model_configs()
 
-    # Filter models if specified
+    # Filter specific model if requested
     if args.models:
-        model_codes = args.models.split(",")
-        models = {k: v for k, v in models.items() if k in model_codes}
-        if not models:
-            console.print("[red]No valid model codes provided[/]")
-            sys.exit(1)
+        models = {model: all_models[model] for model in args.models.split(",")}
+    else:
+        models = all_models
 
-    # Get image files from all directories
-    image_files = []
-    extensions = args.extensions.split(",")
-    for image_dir in args.image_dirs:
-        image_dir = Path(image_dir)
-        for ext in extensions:
-            image_files.extend(image_dir.glob(f"*{ext}"))
+    # if dfc_ is in models, make sure md6_ is also in models
+    is_dfc = False
+    for model in models:
+        if model.startswith("dfc_"):
+            is_dfc = True
+            break
+    if is_dfc and PRIMARY_DETECTOR_MODEL not in models:
+        models[PRIMARY_DETECTOR_MODEL] = all_models[PRIMARY_DETECTOR_MODEL]
 
-    if not image_files:
-        console.print(
-            f"[red]No images found with extensions {extensions} in directories {args.image_dirs}[/]"
-        )
-        sys.exit(1)
-
-    console.print(f"[blue]Found[/] {len(image_files)} [blue]images to process[/]")
-
-    # Create predictor factory
+    # Create predictor factory with model configs
     predictor_factory = AIPredictorFactory()
 
-    # Run all models in the correct order and collect statistics
-    all_stats = model_tester.run_models(models, image_files, predictor_factory)
+    # Run tests with progress tracking
+    with Progress(
+        SpinnerColumn(),
+        TextColumn("[progress.description]{task.description}"),
+        BarColumn(),
+        TaskProgressColumn(),
+        transient=True,
+    ) as progress:
+        all_stats = tester.run_models(models, test_files, predictor_factory)
 
-    # Display summary of all tests
-    model_tester.display_summary(all_stats)
+    # Display summary
+    tester.display_summary(all_stats)
 
 
 if __name__ == "__main__":

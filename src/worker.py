@@ -201,7 +201,7 @@ class TrapperAIClient:
     @retry(
         stop=stop_after_attempt(5),
         wait=wait_fixed(1),
-        before=before_log(logger, logging.INFO),
+        before=before_log(logger, logging.INFO),  # type: ignore
     )
     def fetch_batch_data(self, batch_id: str):
         data = self._get(f"/api/resource_batches/{batch_id}/")
@@ -210,7 +210,7 @@ class TrapperAIClient:
     @retry(
         stop=stop_after_attempt(5),
         wait=wait_fixed(1),
-        before=before_log(logger, logging.INFO),
+        before=before_log(logger, logging.INFO),  # type: ignore
     )
     def fetch_resource_to_file(self, resource_id: str, file_path: Path):
         response = self._get(
@@ -288,7 +288,7 @@ class PredictionModelManager:
             return h.hexdigest()
 
     def _get_model_file_name(self, model_info: ModelInfo):
-        ext = self.factory.get_model_file_extension()
+        ext = self.factory.get_model_file_extension(model_info.predictor_class)
         return f"{model_info.id}{ext}"
 
     def get_predictor(self, client: TrapperAIClient, model_info: ModelInfo):

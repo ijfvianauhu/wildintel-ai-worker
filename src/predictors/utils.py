@@ -316,7 +316,7 @@ def trapper2yolo_bbox(
 
 
 def yolo2pixels_bbox(
-    image_matrix: np.array, yolo_bbox: Tuple[float, float, float, float]
+    image_matrix: NDArray, yolo_bbox: Tuple[float, float, float, float]
 ) -> Tuple[int, int, int, int]:
     """
     Function for transforming YOLO bbox to pixel coordinates.
@@ -417,3 +417,67 @@ def download_file_from_url(url: str, dest_path: Path) -> None:
         for data in response.iter_content(block_size):
             size = f.write(data)
             pbar.update(size)
+
+
+def get_device(device: str = "auto") -> str:
+    """
+    Get the appropriate device for AI operations.
+
+    Args:
+        device (str): Device to use. Can be "auto", "cuda", "mps", or "cpu".
+                     If "auto", will try to use CUDA first, then MPS, then CPU.
+
+    Returns:
+        str: Device to use ("cuda", "mps", or "cpu")
+    """
+    if device == "auto":
+        if torch.cuda.is_available():
+            return "cuda"
+        elif torch.backends.mps.is_available():
+            return "mps"
+        else:
+            return "cpu"
+    elif device == "cuda" and torch.cuda.is_available():
+        return "cuda"
+    elif device == "mps" and torch.backends.mps.is_available():
+        return "mps"
+    else:
+        return "cpu"
+
+
+def get_device_torch(device: str = "auto") -> torch.device:
+    """
+    Get the appropriate device for PyTorch operations.
+    """
+    device = get_device(device)
+    if device == "cuda":
+        return torch.device("cuda:0")
+    elif device == "mps":
+        return torch.device("mps")
+    else:
+        return torch.device("cpu")
+
+
+def get_device_onnx(device: str = "auto") -> str:
+    """
+    Get the appropriate device for ONNX operations.
+    """
+    import onnxruntime as ort
+
+    providers = ort.get_available_providers()
+
+    auto_providers = [
+        "CUDAExecutionProvider",
+        "CoreMLExecutionProvider",
+        "CPUExecutionProvider",
+    ]
+
+    if device == "auto":
+        for provider in auto_providers:
+            if provider in providers:
+                return provider
+        return "CPUExecutionProvider"
+    elif device == "cuda" and "CUDAExecutionProvider" in providers:
+        return "CUDAExecutionProvider"
+    else:
+        return "CPUExecutionProvider"

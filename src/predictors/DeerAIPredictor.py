@@ -1,8 +1,10 @@
+from numpy.typing import NDArray
 from predictors.base import AIPredictor
 from predictors.utils import (
+    get_device_onnx,
     trapper2yolo_bbox,
     yolo2pixels_bbox,
-    crop_square_cv_to_pil
+    crop_square_cv_to_pil,
 )
 
 import numpy as np
@@ -18,8 +20,11 @@ class DeerAIClassificationPredictor(AIPredictor):
 
     MODEL_FILE_EXTENSION = ".onnx"
 
-    def __init__(self, weights_path, num_classes: int, crop_size: int):
-        self.model = ort.InferenceSession(weights_path)
+    def __init__(
+        self, weights_path, num_classes: int, crop_size: int, device: str = "auto"
+    ):
+        self.device = get_device_onnx(device)
+        self.model = ort.InferenceSession(weights_path, providers=[self.device])
         self.num_classes = num_classes
         self.crop_size = crop_size
 
@@ -27,7 +32,9 @@ class DeerAIClassificationPredictor(AIPredictor):
         """Function to normalize images. Normalize to [0, 1] range."""
         return input_image / 255.0
 
-    def predict(self, image_matrix: np.array, detected_objects: Optional[List[dict]] = None) -> dict:
+    def predict(
+        self, image_matrix: NDArray, detected_objects: Optional[List[dict]] = None
+    ) -> dict:
         all_boxes = []
         all_scores = []
         all_classes = []
@@ -56,7 +63,9 @@ class DeerAIClassificationPredictor(AIPredictor):
                     # Crop image as square based on pixels
                     cropped_image = crop_square_cv_to_pil(image_matrix, pixels_bbox)
 
-                    cropped_image = cropped_image.resize((self.crop_size, self.crop_size))
+                    cropped_image = cropped_image.resize(
+                        (self.crop_size, self.crop_size)
+                    )
 
                     # Normalize the image
                     normalized_image = self.normalize_images(np.array(cropped_image))
