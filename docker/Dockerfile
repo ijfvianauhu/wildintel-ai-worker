@@ -1,4 +1,4 @@
-FROM --platform=$BUILDPLATFORM nvidia/cuda:11.8.0-cudnn8-runtime-ubuntu22.04 as builder
+FROM --platform=$BUILDPLATFORM nvidia/cuda:11.8.0-cudnn8-runtime-ubuntu22.04 AS builder
 
 ARG DEBIAN_FRONTEND=noninteractive
 
@@ -29,13 +29,16 @@ WORKDIR /code
 COPY pyproject.toml .
 
 # Install dependencies using uv
-RUN uv pip install -e ".[cuda]" --index-url https://pypi.org/simple --extra-index-url https://download.pytorch.org/whl/cu118 && \
+RUN uv pip install -e "." \
+    --index-url https://pypi.org/simple \
+    --extra-index-url https://download.pytorch.org/whl/cu118 \
+    --index-strategy unsafe-best-match && \
     rm -rf /root/.cache/pip/* /root/.cache/uv/*
 
 # Set matplotlib config directory to /tmp to avoid permission issues
 ENV MPLCONFIGDIR=/tmp
 
-FROM nvidia/cuda:11.8.0-cudnn8-runtime-ubuntu22.04 as runtime
+FROM nvidia/cuda:11.8.0-cudnn8-runtime-ubuntu22.04 AS runtime
 
 ENV PYTHONUNBUFFERED=1 \
     VIRTUAL_ENV=/opt/venv \
