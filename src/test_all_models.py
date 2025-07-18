@@ -73,81 +73,6 @@ IMAGE_EXTENSIONS = {".jpg", ".jpeg", ".png"}
 VIDEO_EXTENSIONS = {".mp4", ".avi", ".mov"}
 
 
-def process_media(
-    file_path: str,
-    detector_model: AIPredictor,
-    target_fps: int | None = None,
-    existing_detections: Optional[list[SingleFrameDetections]] = None,
-):
-    """Process an image or video file with detection.
-    Uses cv2.VideoCapture for both media types for consistency."""
-
-    cap = cv2.VideoCapture(str(file_path))
-    if not cap.isOpened():
-        logger.error(f"Failed to load media: {file_path}")
-        return None
-
-    # Get frame count and FPS settings
-    frames = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
-    if frames < 2:  # This is an image
-        frames = 1
-        frame_mod = 1
-    else:  # This is a video
-        current_fps = int(cap.get(cv2.CAP_PROP_FPS))
-        if not target_fps or target_fps > current_fps:
-            logger.info(f"Using original video FPS: {current_fps}")
-            frame_mod = 1
-        else:
-            frame_mod = current_fps // target_fps
-            logger.info(
-                f"Downsampling frames - Original FPS: {current_fps}, Target FPS: {target_fps}, Frame mod: {frame_mod}"
-            )
-
-    frame_count = 0
-    processed_count = 0
-
-    while cap.isOpened():
-        ret, frame = cap.read()
-        if not ret:
-            break
-
-        frame_count += 1
-        # Skip frames based on target FPS
-        if frame_count % frame_mod != 0:
-            continue
-
-        processed_count += 1
-        logger.info(f"Processing frame {frame_count} of {file_path}")
-
-        # Get existing high confidence detections if available
-        existing_boxes = None
-        frame_existing_detections = None
-        if existing_detections:
-            frame_existing_detections = existing_detections[processed_count - 1]
-
-        if frame_existing_detections:
-            high_conf_detections = [
-                d for d in frame_existing_detections.detections if d.score > 0.7
-            ]
-            if high_conf_detections:
-                existing_boxes = [d.bbox.to_xyxy() for d in high_conf_detections]  # type: ignore
-
-        # Run detection with existing boxes if available
-        if detector_model.requires_existing_detections():
-            detections = detector_model.predict_with_existing_objects(
-                frame, existing_boxes
-            )
-        else:
-            detections = detector_model.predict(frame)
-
-        if not isinstance(detections, SingleFrameDetections):
-            detections = SingleFrameDetections.from_trapper_detections(detections)
-
-        yield processed_count, detections
-
-    cap.release()
-
-
 class ModelTester:
     def __init__(self, devices: List[str], target_fps: int | None = None):
         self.detections: Dict[
@@ -156,6 +81,87 @@ class ModelTester:
         self.console = Console()
         self.devices = devices
         self.target_fps = target_fps
+
+    def process_media(
+        self,
+        file_path: str,
+        detector_model: AIPredictor,
+        target_fps: int | None = None,
+        existing_detections: Optional[list[SingleFrameDetections]] = None,
+        stats: Optional[Dict[str, Any]] = None,
+    ):
+        """Process an image or video file with detection.
+        Uses cv2.VideoCapture for both media types for consistency."""
+
+        cap = cv2.VideoCapture(str(file_path))
+        if not cap.isOpened():
+            logger.error(f"Failed to load media: {file_path}")
+            return None
+
+        # Get frame count and FPS settings
+        frames = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
+        if frames < 2:  # This is an image
+            frames = 1
+            frame_mod = 1
+        else:  # This is a video
+            current_fps = int(cap.get(cv2.CAP_PROP_FPS))
+            if not target_fps or target_fps > current_fps:
+                logger.info(f"Using original video FPS: {current_fps}")
+                frame_mod = 1
+            else:
+                frame_mod = current_fps // target_fps
+                logger.info(
+                    f"Downsampling frames - Original FPS: {current_fps}, Target FPS: {target_fps}, Frame mod: {frame_mod}"
+                )
+
+        frame_count = 0
+        processed_count = 0
+
+        while cap.isOpened():
+            ret, frame = cap.read()
+            if not ret:
+                break
+
+            frame_count += 1
+            # Skip frames based on target FPS
+            if frame_count % frame_mod != 0:
+                continue
+
+            processed_count += 1
+            logger.info(f"Processing frame {frame_count} of {file_path}")
+
+            # Get existing high confidence detections if available
+            existing_boxes = None
+            frame_existing_detections = None
+            if existing_detections:
+                frame_existing_detections = existing_detections[processed_count - 1]
+
+            if frame_existing_detections:
+                high_conf_detections = [
+                    d for d in frame_existing_detections.detections if d.score > 0.7
+                ]
+                if high_conf_detections:
+                    existing_boxes = [d.bbox.to_xyxy() for d in high_conf_detections]  # type: ignore
+
+            # Run detection with existing boxes if available and measure time
+            start_time = time.time()
+            if detector_model.requires_existing_detections():
+                detections = detector_model.predict_with_existing_objects(
+                    frame, existing_boxes
+                )
+            else:
+                detections = detector_model.predict(frame)
+            predict_time = time.time() - start_time
+
+            if stats is not None:
+                stats["per_frame_times"].append(predict_time)
+
+            if not isinstance(detections, SingleFrameDetections):
+                detections = SingleFrameDetections.from_trapper_detections(detections)
+
+            yield processed_count, detections
+
+        cap.release()
 
     def load_model_configs(self) -> Dict[str, Any]:
         """Load model configurations from JSON file"""
@@ -237,7 +243,7 @@ class ModelTester:
             "total_detections": 0,
             "total_frames": 0,
             "confidence_scores": [],
-            "processing_times": [],
+            "per_frame_times": [],
             "errors": [],
             "device": device,
         }
@@ -254,9 +260,6 @@ class ModelTester:
                 progress.update(task, description=f"Processing {file_path.name}")
 
             try:
-                start_time = time.time()
-
-                # Process file using unified process_media function
                 frame_count = 0
                 total_file_detections = 0
 
@@ -265,11 +268,12 @@ class ModelTester:
                 )
 
                 # Process frames
-                for frame_num, results in process_media(
+                for frame_num, results in self.process_media(
                     str(file_path),
                     model,
                     self.target_fps,
                     existing_detections=file_existing_detections,
+                    stats=stats,
                 ):
                     frame_count += 1
                     if results:
@@ -293,8 +297,6 @@ class ModelTester:
                     stats["successful_files"] += 1
                     stats["total_frames"] += frame_count
                     stats["total_detections"] += total_file_detections
-                    processing_time = time.time() - start_time
-                    stats["processing_times"].append(processing_time)
                 else:
                     stats["failed_files"] += 1
                     stats["errors"].append(f"No detections found for {file_path.name}")
@@ -337,10 +339,12 @@ class ModelTester:
         perf_table.add_column("Failed Files", justify="right", style="red")
 
         # Create timing statistics table
-        time_table = Table(title="Processing Time Statistics (seconds)")
+        time_table = Table(title="Processing Time Statistics (seconds per frame)")
         time_table.add_column("Model", style="cyan")
         for device in self.devices:
-            time_table.add_column(device, justify="right", style="magenta")
+            time_table.add_column(
+                f"{device} Time (mean ± std)", justify="right", style="magenta"
+            )
 
         # Collect timing stats per model across devices
         model_timing_stats = {}
@@ -348,10 +352,13 @@ class ModelTester:
             for model_code, stats in device_stats.items():
                 if model_code not in model_timing_stats:
                     model_timing_stats[model_code] = {}
-                if stats["processing_times"]:
-                    model_timing_stats[model_code][device] = mean(
-                        stats["processing_times"]
-                    )
+                if stats["per_frame_times"]:
+                    model_timing_stats[model_code][device] = {
+                        "mean": mean(stats["per_frame_times"]),
+                        "stdev": stdev(stats["per_frame_times"])
+                        if len(stats["per_frame_times"]) > 1
+                        else 0,
+                    }
                 else:
                     model_timing_stats[model_code][device] = None
 
@@ -384,7 +391,10 @@ class ModelTester:
             row = [model_code]
             for device in self.devices:
                 timing = model_timing_stats[model_code].get(device)
-                row.append(f"{timing:.3f}" if timing is not None else "N/A")
+                if timing is not None:
+                    row.append(f"{timing['mean']:.3f} ± {timing['stdev']:.3f}")
+                else:
+                    row.append("N/A")
             time_table.add_row(*row)
 
         self.console.print(perf_table)
@@ -458,7 +468,7 @@ class ModelTester:
             "total_detections": 0,
             "total_frames": 0,
             "confidence_scores": [],
-            "processing_times": [],
+            "per_frame_times": [],  # Changed from processing_times to per_frame_times
             "errors": [str(error)],
             "device": device,
         }
