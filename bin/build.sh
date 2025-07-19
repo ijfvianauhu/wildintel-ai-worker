@@ -45,22 +45,20 @@ done
 # Ensure buildx is available
 echo "Setting up Docker buildx..."
 
-# Always set up multi-platform support with docker-container driver
-echo "Setting up docker-container driver for multi-platform support..."
+# Use the same approach as the main trapper project
+echo "Creating Docker context and buildx builder..."
 
-# Remove existing builder if it exists
+# Remove existing context and builder if they exist
+docker context rm trapper-builder-context 2>/dev/null || true
 docker buildx rm trapper-builder 2>/dev/null || true
 
-# Create a new builder with docker-container driver for multi-platform support
-docker buildx create \
-  --name trapper-builder \
-  --driver docker-container \
-  --bootstrap \
-  --use
+# Create context and builder (following trapper project pattern)
+docker context create trapper-builder-context
+docker buildx create --name trapper-builder --use trapper-builder-context
 
 # Verify the builder supports the required platforms
 echo "Available platforms:"
-docker buildx inspect --bootstrap
+docker buildx ls
 
 # Build flags
 COMMON_BUILD_FLAGS="--progress=plain --cache-from type=registry,ref=$REGISTRY:buildcache"
