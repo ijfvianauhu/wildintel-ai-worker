@@ -42,8 +42,20 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
-# Ensure buildx is available and create builder if needed
-docker buildx inspect trapper-builder >/dev/null 2>&1 || docker buildx create --name trapper-builder --use
+# Ensure buildx is available
+echo "Setting up Docker buildx..."
+# Try to use default builder first, which usually works in CI
+if docker buildx inspect default >/dev/null 2>&1; then
+  echo "Using default buildx builder"
+  docker buildx use default
+else
+  # If default doesn't exist, try to create a simple builder
+  echo "Creating buildx builder for CI environment..."
+  docker buildx create --name trapper-builder --driver docker-container --bootstrap --use || {
+    echo "Fallback: using default builder setup"
+    docker buildx use default 2>/dev/null || true
+  }
+fi
 
 # Build flags
 COMMON_BUILD_FLAGS="--progress=plain --cache-from type=registry,ref=$REGISTRY:buildcache"
