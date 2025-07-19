@@ -24,7 +24,7 @@ build-cuda:
   <<: *build_template
   stage: build
   script:
-    - ./bin/build.sh --variant cuda $([ "$CI_COMMIT_BRANCH" = "$CI_DEFAULT_BRANCH" ] && echo "--push") --tag $CI_COMMIT_SHA
+    - ./bin/build.sh --variant cuda --push --tag $CI_COMMIT_SHA
   rules:
     - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
       when: always
@@ -37,7 +37,7 @@ build-cpu:
   <<: *build_template
   stage: build
   script:
-    - ./bin/build.sh --variant cpu $([ "$CI_COMMIT_BRANCH" = "$CI_DEFAULT_BRANCH" ] && echo "--push") --tag $CI_COMMIT_SHA
+    - ./bin/build.sh --variant cpu --push --tag ${CI_COMMIT_SHA}-cpu
   rules:
     - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
       when: always
@@ -86,4 +86,6 @@ tag-image:
     - if: $CI_COMMIT_TAG
       when: always
     - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+      when: always
+    - if: $CI_MERGE_REQUEST_ID
       when: always
