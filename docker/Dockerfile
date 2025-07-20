@@ -1,4 +1,4 @@
-FROM --platform=$BUILDPLATFORM nvidia/cuda:11.8.0-cudnn8-runtime-ubuntu22.04 AS builder
+FROM nvidia/cuda:11.8.0-cudnn8-runtime-ubuntu22.04der
 
 ARG DEBIAN_FRONTEND=noninteractive
 
@@ -35,9 +35,6 @@ RUN uv pip install -e "." \
     --index-strategy unsafe-best-match && \
     rm -rf /root/.cache/pip/* /root/.cache/uv/*
 
-
-FROM nvidia/cuda:11.8.0-cudnn8-runtime-ubuntu22.04 AS runtime
-
 ENV PYTHONUNBUFFERED=1 \
     VIRTUAL_ENV=/opt/venv \
     PATH="/opt/venv/bin:$PATH" \
@@ -50,10 +47,7 @@ RUN apt-get update && \
     ffmpeg libsm6 libxext6 && \
     rm -rf /var/lib/apt/lists/* /var/cache/apt/archives/*
 
-# Copy virtual environment from builder
-COPY --from=builder /opt/venv /opt/venv
-
-RUN mkdir /code && mkdir /model_cache && \
+RUN mkdir /model_cache && \
     chown -R 1000:1000 /model_cache
 
 # Create matplotlib config directory with proper permissions
