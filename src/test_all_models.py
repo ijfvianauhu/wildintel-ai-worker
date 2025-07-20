@@ -3,6 +3,7 @@
 import argparse
 import json
 import logging
+import os
 import sys
 from pathlib import Path
 from typing import List, Dict, Any, Optional, Tuple
@@ -81,6 +82,7 @@ class ModelTester:
         self.console = Console()
         self.devices = devices
         self.target_fps = target_fps
+        self.model_cache_dir = Path(os.environ.get("MODEL_CACHE_DIR", "/model_cache"))
 
     def process_media(
         self,
@@ -194,7 +196,7 @@ class ModelTester:
         else:
             model_extension = ".pt"
 
-        model_path = Path("model_cache") / f"{model_code}{model_extension}"
+        model_path = self.model_cache_dir / f"{model_code}{model_extension}"
         model_path.parent.mkdir(parents=True, exist_ok=True)
 
         if not model_path.exists():
