@@ -40,13 +40,6 @@ ENV PYTHONUNBUFFERED=1 \
     PATH="/opt/venv/bin:$PATH" \
     TRAPPERAI_LOG_LEVEL=info
 
-# Install runtime dependencies
-RUN apt-get update && \
-    apt-get install -y --no-install-recommends \
-    python3 \
-    ffmpeg libsm6 libxext6 && \
-    rm -rf /var/lib/apt/lists/* /var/cache/apt/archives/*
-
 RUN mkdir /model_cache && \
     chown -R 1000:1000 /model_cache
 
