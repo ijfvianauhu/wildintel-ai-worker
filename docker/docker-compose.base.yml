@@ -1,13 +1,11 @@
-version: '3.2'
+version: "3.2"
 
-x-logging:
-  &default-logging
+x-logging: &default-logging
   driver: "json-file"
   options:
     max-size: "50m"
 
-x-env:
-  &common-env
+x-env: &common-env
   TRAPPERAI_USERNAME: $TRAPPERAI_USERNAME
   TRAPPERAI_PASSWORD: $TRAPPERAI_PASSWORD
   TRAPPERAI_RABBIT_URL: $TRAPPERAI_RABBIT_URL
@@ -19,21 +17,21 @@ x-env:
 
 services:
   worker-ai:
-      image: "${IMAGE_NAME}:${IMAGE_TAG_WORKER}"
-      logging: *default-logging
-      environment:
-        <<: *common-env
-        QUEUE_NAME: $QUEUE_NAME
-      command: "./bin/worker.sh"
-      restart: unless-stopped
-      tty: true
-      user: "1000:1000"
-      expose:
-        - 8888
-      ports:
-        - "8888:8888"
-      volumes:
-        - trapperai_runtimes_model_cache:/model_cache
+    image: "${IMAGE_NAME}:${IMAGE_TAG_WORKER}"
+    logging: *default-logging
+    environment:
+      <<: *common-env
+      QUEUE_NAME: $QUEUE_NAME
+    command: "./bin/worker.sh"
+    restart: unless-stopped
+    tty: true
+    user: "1000:1000"
+    expose:
+      - 8888
+    ports:
+      - "8888:8888"
+    volumes:
+      - trapperai_runtimes_model_cache:/model_cache
 
 volumes:
   trapperai_runtimes_model_cache:

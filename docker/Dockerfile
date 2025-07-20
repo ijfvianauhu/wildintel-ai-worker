@@ -35,8 +35,6 @@ RUN uv pip install -e "." \
     --index-strategy unsafe-best-match && \
     rm -rf /root/.cache/pip/* /root/.cache/uv/*
 
-# Set matplotlib config directory to /tmp to avoid permission issues
-ENV MPLCONFIGDIR=/tmp
 
 FROM nvidia/cuda:11.8.0-cudnn8-runtime-ubuntu22.04 AS runtime
 
@@ -57,6 +55,12 @@ COPY --from=builder /opt/venv /opt/venv
 
 RUN mkdir /code && mkdir /model_cache && \
     chown -R 1000:1000 /model_cache
+
+# Create matplotlib config directory with proper permissions
+RUN mkdir -p /.config/matplotlib && \
+    chown -R 1000:1000 /.config/matplotlib
+
+ENV MPLCONFIGDIR=/.config/matplotlib
 
 WORKDIR /code
 COPY . .

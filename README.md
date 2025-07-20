@@ -18,14 +18,14 @@
 
 ## Table of Contents
 
-[Overview](https://gitlab.com/oscf/trapper-ai-worker#-overview) |
-[Installation](https://gitlab.com/oscf/trapper-ai-worker#-installation) |
-[Demo](https://gitlab.com/oscf/trapper-ai-worker#-demo) |
-[Documentation](https://gitlab.com/oscf/trapper-ai-worker#-documentation) | 
-[Who is using TRAPPER?](https://gitlab.com/oscf/trapper-ai-worker#-who-is-using-trapper) | 
-[Funders and Partners](https://gitlab.com/oscf/trapper-ai-worker#-funders-and-partners) | 
-[Support](https://gitlab.com/oscf/trapper-ai-worker#-support) | 
-[License](https://gitlab.com/oscf/trapper-ai-worker#-license)
+[Overview](https://gitlab.com/trapper-project/trapper-ai-worker#-overview) |
+[Installation](https://gitlab.com/trapper-project/trapper-ai-worker#-installation) |
+[Demo](https://gitlab.com/trapper-project/trapper-ai-worker#-demo) |
+[Documentation](https://gitlab.com/trapper-project/trapper-ai-worker#-documentation) |
+[Who is using TRAPPER?](https://gitlab.com/trapper-project/trapper-ai-worker#-who-is-using-trapper) |
+[Funders and Partners](https://gitlab.com/trapper-project/trapper-ai-worker#-funders-and-partners) |
+[Support](https://gitlab.com/trapper-project/trapper-ai-worker#-support) |
+[License](https://gitlab.com/trapper-project/trapper-ai-worker#-license)
 
 ## 🐺 Overview
 
@@ -53,11 +53,11 @@ You will need to create `.env` file containing configuration options for Trapper
 - `TRAPPERAI_URL` URL to the main TrapperAI app
 - `TRAPPERAI_RABBIT_URL` RabbitMQ URL for TrapperAI instance. By default it will be the same host as ./TrapperAI main instance, and port 8072
 - `BUILD_IMAGES` optional; when set to `1` all docker images will be build locally, otherwise images will be pulled from docker registry.
-  By default, images are pulled from docker registry. Make sure that docker is authorized to pull images from `oscf/trapper-ai-worker` registry,
+  By default, images are pulled from docker registry. Make sure that docker is authorized to pull images from `trapper-project/trapper-ai-worker` registry,
   for example by logging in using `docker login registry.gitlab.com`
 - `ACTIVE_BRANCH` optional; default: `master`; Branch to use for pulling images.
 - `COMPOSE_PROJECT_NAME` prefix used eg. for docker-compose container names, defaults to `trapper-ai-worker`
-- `IMAGE_NAME` defaults to `registry.gitlab.com/oscf/trapper-ai-worker`
+- `IMAGE_NAME` defaults to `registry.gitlab.com/trapper-project/trapper-ai-worker`
 - `TRAPPERAI_LOG_LEVEL` defaults to `info`
 - `DEV_MODE` if set to `1` project directory will be mounted as a docker volume. Gunicorn and celery workers will be restarted on each code change.
 - `MOUNT_VOLUMES` if set to `1` volumes will be mounted to local file system, otherwise mounted volumes will be used
@@ -75,6 +75,7 @@ You can use `./trapperai_worker.sh` script to deploy entire TrapperAI stack
 - `./trapperai_worker.sh shell` starts new interactive bash session in the `web` container
 
 ## 🌐 Demo
+
 [Trapper Expert ](https://demo.trapper-project.org) demo instance does not include **Trapper Citizen Science** or **Trapper AI** yet.
 
 ## 📝 Documentation
@@ -90,18 +91,20 @@ If you are using TRAPPER or TrapperAI, please cite our work:
 For more news about TRAPPER please visit the [Open Science Conservation Fund (OSCF) website](https://os-conservation.org) and [OSCF LinkedIn profile](https://www.linkedin.com/company/os-conservation/).
 
 ## 🏢 Who is using TRAPPER?
-* Mammal Research Institute Polish Academy of Sciences;
-* Karkonosze National Park;
-* Swedish University of Agricultural Sciences;
-* Svenska Jägareförbundet;
-* Meles Wildbiologie;
-* University of Freiburg Wildlife Ecology and Management;
-* Bavarian Forest National Park;
-* Georg-August-Universität Göttingen;
-* KORA - Carnivore Ecology and Wildlife Management;
-* and many more individual scientists and ecologies;
+
+- Mammal Research Institute Polish Academy of Sciences;
+- Karkonosze National Park;
+- Swedish University of Agricultural Sciences;
+- Svenska Jägareförbundet;
+- Meles Wildbiologie;
+- University of Freiburg Wildlife Ecology and Management;
+- Bavarian Forest National Park;
+- Georg-August-Universität Göttingen;
+- KORA - Carnivore Ecology and Wildlife Management;
+- and many more individual scientists and ecologies;
 
 ## 💲 Funders and Partners
+
 <p align="center">
   <img src="TRAPPER-funds.png">
 </p>
@@ -119,4 +122,4 @@ We also have [TRAPPER Mailing List](https://groups.google.com/d/forum/trapper-pr
 
 ## 📜 License
 
-Read more in [TRAPPER License](https://gitlab.com/oscf/trapper-ai-worker/-/blob/main/LICENSE).
+Read more in [TRAPPER License](https://gitlab.com/trapper-project/trapper-ai-worker/-/blob/main/LICENSE).
