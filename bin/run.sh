@@ -3,7 +3,7 @@
 set -e
 
 if [ "$DEV_MODE" = 1 ]; then
-  exec watchmedo auto-restart --recursive -d . -p '*.py' -- python3 -m "$@"
+  exec watchmedo auto-restart --recursive -d . -p '*.py' -- python -m "$@"
 else
-  exec uv run -m "$@"
+  exec python -m "$@"
 fi
