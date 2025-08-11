@@ -229,7 +229,6 @@ class DeepFauneClassificationPredictor(AIPredictor):
 
                 bbox = Bbox.from_xyxy(new_trapper_bbox)
                 score = float(scores[0][species_max_confidence])
-                class_id = species_max_confidence
                 all_classes = []
                 for class_id, confidence in enumerate(scores[0]):
                     all_classes.append(
@@ -240,7 +239,7 @@ class DeepFauneClassificationPredictor(AIPredictor):
                     Detection(
                         bbox=bbox,
                         score=score,
-                        class_id=class_id,
+                        class_id=species_max_confidence,
                         all_classes=all_classes,
                     )
                 )
