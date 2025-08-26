@@ -21,10 +21,10 @@
 [Overview](https://gitlab.com/trapper-project/trapper-ai-worker#-overview) |
 [Installation](https://gitlab.com/trapper-project/trapper-ai-worker#-installation) |
 [Demo](https://gitlab.com/trapper-project/trapper-ai-worker#-demo) |
-[Documentation](https://gitlab.com/trapper-project/trapper-ai-worker#-documentation) |
-[Who is using TRAPPER?](https://gitlab.com/trapper-project/trapper-ai-worker#-who-is-using-trapper) |
-[Funders and Partners](https://gitlab.com/trapper-project/trapper-ai-worker#-funders-and-partners) |
-[Support](https://gitlab.com/trapper-project/trapper-ai-worker#-support) |
+[Documentation](https://gitlab.com/trapper-project/trapper-ai-worker#-documentation) | 
+[Who is using TRAPPER?](https://gitlab.com/trapper-project/trapper-ai-worker#-who-is-using-trapper) | 
+[Funders and Partners](https://gitlab.com/trapper-project/trapper-ai-worker#-funders-and-partners) | 
+[Support](https://gitlab.com/trapper-project/trapper-ai-worker#-support) | 
 [License](https://gitlab.com/trapper-project/trapper-ai-worker#-license)
 
 ## 🐺 Overview
