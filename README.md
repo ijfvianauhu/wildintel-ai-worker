@@ -53,7 +53,7 @@ You will need to create `.env` file containing configuration options for Trapper
 - `TRAPPERAI_URL` URL to the main TrapperAI app
 - `TRAPPERAI_RABBIT_URL` RabbitMQ URL for TrapperAI instance. By default it will be the same host as ./TrapperAI main instance, and port 8072
 - `BUILD_IMAGES` optional; when set to `1` all docker images will be build locally, otherwise images will be pulled from docker registry.
-  By default, images are pulled from docker registry. Make sure that docker is authorized to pull images from `oscf/trapper-ai-worker` registry,
+  By default, images are pulled from docker registry. Make sure that docker is authorized to pull images from `trapper-project/trapper-ai-worker` registry,
   for example by logging in using `docker login registry.gitlab.com`
 - `ACTIVE_BRANCH` optional; default: `master`; Branch to use for pulling images.
 - `COMPOSE_PROJECT_NAME` prefix used eg. for docker-compose container names, defaults to `trapper-ai-worker`
@@ -75,6 +75,7 @@ You can use `./trapperai_worker.sh` script to deploy entire TrapperAI stack
 - `./trapperai_worker.sh shell` starts new interactive bash session in the `web` container
 
 ## 🌐 Demo
+
 [Trapper Expert ](https://demo.trapper-project.org) demo instance does not include **Trapper Citizen Science** or **Trapper AI** yet.
 
 ## 📝 Documentation
@@ -90,18 +91,20 @@ If you are using TRAPPER or TrapperAI, please cite our work:
 For more news about TRAPPER please visit the [Open Science Conservation Fund (OSCF) website](https://os-conservation.org) and [OSCF LinkedIn profile](https://www.linkedin.com/company/os-conservation/).
 
 ## 🏢 Who is using TRAPPER?
-* Mammal Research Institute Polish Academy of Sciences;
-* Karkonosze National Park;
-* Swedish University of Agricultural Sciences;
-* Svenska Jägareförbundet;
-* Meles Wildbiologie;
-* University of Freiburg Wildlife Ecology and Management;
-* Bavarian Forest National Park;
-* Georg-August-Universität Göttingen;
-* KORA - Carnivore Ecology and Wildlife Management;
-* and many more individual scientists and ecologies;
+
+- Mammal Research Institute Polish Academy of Sciences;
+- Karkonosze National Park;
+- Swedish University of Agricultural Sciences;
+- Svenska Jägareförbundet;
+- Meles Wildbiologie;
+- University of Freiburg Wildlife Ecology and Management;
+- Bavarian Forest National Park;
+- Georg-August-Universität Göttingen;
+- KORA - Carnivore Ecology and Wildlife Management;
+- and many more individual scientists and ecologies;
 
 ## 💲 Funders and Partners
+
 <p align="center">
   <img src="TRAPPER-funds.png">
 </p>

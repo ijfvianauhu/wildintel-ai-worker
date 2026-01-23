@@ -1,5 +1,7 @@
+from numpy.typing import NDArray
 import torch
 from predictors.base import AIPredictor, SingleFrameDetections, Bbox
+from predictors.utils import get_device
 
 import numpy as np
 from ultralytics import YOLO
@@ -25,17 +27,19 @@ class MegaDetectorV6Predictor(AIPredictor):
         self,
         weights_path: Path,
         image_size: int,
+        device: str = "auto",
         confidence_threshold: float = DEFAULT_CONFIDENCE_THRESHOLD,
         iou_threshold: float = DEFAULT_IOU_THRESHOLD,
         agnostic_nms: bool = DEFAULT_AGNOSTIC_NMS,
     ):
-        self.model = YOLO(model=weights_path)
+        self.device = get_device(device)
+        self.model = YOLO(model=weights_path).to(self.device)
         self.image_size = image_size
         self.confidence_threshold = confidence_threshold
         self.iou_threshold = iou_threshold
         self.agnostic_nms = agnostic_nms
 
-    def predict(self, image_matrix: np.array) -> SingleFrameDetections:
+    def predict(self, image_matrix: NDArray) -> SingleFrameDetections:
         """
         YOLO-based MegaDetector object detection model predict objects classes
         """
@@ -50,6 +54,7 @@ class MegaDetectorV6Predictor(AIPredictor):
             conf=self.confidence_threshold,
             iou=self.iou_threshold,
             agnostic_nms=self.agnostic_nms,
+            verbose=False,
         ):
             predictions = result.boxes.data.cpu().numpy()
             boxes = predictions[:, :4].copy()
@@ -68,12 +73,15 @@ class MegaDetectorV6Predictor(AIPredictor):
         )
 
     def compute_appearance_features(
-        self, image_matrix: np.array, detections: list[Bbox]
-    ) -> np.array:
+        self, image_matrix: NDArray, detections: list[Bbox]
+    ) -> NDArray:
         if not hasattr(self, "reid_model"):
-            self.reid_model = YOLO(model=self.model.ckpt_path)
+            checkpoint_path = self.model.ckpt_path
+            if checkpoint_path is None:
+                raise ValueError("Checkpoint path is not set")
+            self.reid_model = YOLO(model=checkpoint_path).to(self.device)
             self.reid_model(
-                embed=[len(self.model.model.model) - 2],
+                embed=[len(self.model.model.model) - 2],  # type: ignore
                 verbose=False,
             )
 
@@ -82,10 +90,12 @@ class MegaDetectorV6Predictor(AIPredictor):
 
         model = self.reid_model
         detections_xyxy = np.array([bbox.to_xyxy() for bbox in detections])
-        feats = model(
-            [
-                save_one_box(det, image_matrix, save=False)
-                for det in torch.from_numpy(detections_xyxy)
-            ]
+        feats: NDArray = np.array(
+            model(
+                [
+                    save_one_box(det, image_matrix, save=False)
+                    for det in torch.from_numpy(detections_xyxy)
+                ]
+            )
         )
         return feats

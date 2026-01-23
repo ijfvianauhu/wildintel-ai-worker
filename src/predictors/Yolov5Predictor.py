@@ -1,9 +1,8 @@
+from numpy.typing import NDArray
 from predictors.base import AIPredictor, SingleFrameDetections
+from predictors.utils import get_device
 
-
-import numpy as np
 import yolov5
-
 
 from pathlib import Path
 
@@ -16,18 +15,20 @@ class Yolov5Predictor(AIPredictor):
     MULTI_LABEL: bool = False
     MAX_DET: int = 1000
 
-    def __init__(self, weights_path: Path, image_size: int):
-        self.model = yolov5.load(str(weights_path))
+    def __init__(self, weights_path: Path, image_size: int, device: str = "auto"):
+        # Get the appropriate device
+        device = get_device(device)
+        self.model = yolov5.load(str(weights_path), device=device)
 
-        self.model.conf = self.CONFIDENCE_THRESHOLD  # NMS confidence threshold
-        self.model.iou = self.IOU_THRESHOLD  # NMS IoU threshold
-        self.model.agnostic = self.CLASS_AGNOSTIC  # NMS class-agnostic
-        self.model.multi_label = self.MULTI_LABEL  # NMS multiple labels per box
-        self.model.max_det = self.MAX_DET  # maximum number of detections per image
+        self.model.conf = self.CONFIDENCE_THRESHOLD  # type: ignore
+        self.model.iou = self.IOU_THRESHOLD  # type: ignore
+        self.model.agnostic = self.CLASS_AGNOSTIC  # type: ignore
+        self.model.multi_label = self.MULTI_LABEL  # type: ignore
+        self.model.max_det = self.MAX_DET  # type: ignore
 
         self.image_size = image_size
 
-    def predict(self, image_matrix: np.array) -> SingleFrameDetections:
+    def predict(self, image_matrix: NDArray) -> SingleFrameDetections:
         results = self.model(image_matrix, size=self.image_size)
         predictions = results.pred[0].cpu()
         boxes = predictions[:, :4].detach().clone()

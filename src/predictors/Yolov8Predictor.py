@@ -1,11 +1,19 @@
-from predictors.base import AIPredictor, SingleFrameDetections
-from predictors.utils import trapper2yolo_bbox, yolo2pixels_bbox, crop_square_cv_to_pil
-
 import numpy as np
+import torch
+from predictors.base import AIPredictor, SingleFrameDetections
+from predictors.utils import (
+    trapper2yolo_bbox,
+    yolo2pixels_bbox,
+    crop_square_cv_to_pil,
+    get_device,
+)
+
+from numpy.typing import NDArray
 from ultralytics import YOLO
 
 from pathlib import Path
-from typing import List, Tuple, Optional
+from typing import List, Tuple, Optional, Any, Union
+from PIL import Image
 
 
 class Yolov8Predictor(AIPredictor):
@@ -14,13 +22,14 @@ class Yolov8Predictor(AIPredictor):
     IOU_THRESHOLD: float = 0.7
     AGNOSTIC_NMS: bool = True
 
-    def __init__(self, weights_path: Path, image_size: int):
-        self.model = YOLO(model=weights_path)
+    def __init__(self, weights_path: Path, image_size: int, device: str = "auto"):
+        self.device = get_device(device)
+        self.model = YOLO(model=weights_path).to(self.device)
         self.image_size = image_size
 
     def _predict(
         self,
-        image_matrix: np.array,
+        image_matrix: Union[NDArray[Any], Image.Image],
         all_boxes: List[Tuple[float, float, float, float]],
         all_scores: List[float],
         all_classes: List[float],
@@ -30,12 +39,16 @@ class Yolov8Predictor(AIPredictor):
         Private function template for YOLO models execution
         """
 
+        if isinstance(image_matrix, Image.Image):
+            image_matrix = np.array(image_matrix)
+
         for result in self.model(
             image_matrix,
             imgsz=self.image_size,
             conf=self.CONFIDENCE_THRESHOLD,
             iou=self.IOU_THRESHOLD,
             agnostic_nms=self.AGNOSTIC_NMS,
+            verbose=False,
         ):
             predictions = result.boxes.data.cpu().numpy()
 
@@ -54,11 +67,13 @@ class Yolov8Predictor(AIPredictor):
 
         return all_boxes, all_scores, all_classes
 
-    def predict(self, image_matrix: np.array) -> SingleFrameDetections:
+    def predict(self, image_matrix: NDArray[Any]) -> SingleFrameDetections:
         return self.predict_with_existing_objects(image_matrix, None)
 
     def predict_with_existing_objects(
-        self, image_matrix: np.array, detected_objects: Optional[List[float]] = None
+        self,
+        image_matrix: NDArray[Any],
+        detected_objects: Optional[List[Tuple[float, float, float, float]]] = None,
     ) -> SingleFrameDetections:
         """
         YOLOv8-based model predict animal species classes

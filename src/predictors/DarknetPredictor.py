@@ -2,8 +2,10 @@ import logging
 from pathlib import Path
 import numpy as np
 import torch
+from numpy.typing import NDArray
 
 from predictors.utils import (
+    get_device_torch,
     letterbox,
     non_max_suppression,
     scale_coords,
@@ -38,7 +40,7 @@ class DarknetPredictor(AIPredictor):
         self,
         weights_path: Path,
         image_size: int,
-        use_cpu: bool = False,
+        device: str = "auto",
         config_name: str = "yolor_csp",
         swap_bgr: bool = False,
         confidence_threshold: float = CONFIDENCE_THRESHOLD,
@@ -51,12 +53,12 @@ class DarknetPredictor(AIPredictor):
         config_path = self.CONFIG_DIR / config_file
         if not config_path.exists():
             raise ValueError(f"Config file {config_file} not found")
+
         self.model = Darknet(config_path, img_size=image_size)
-        self.device = (
-            torch.device("cuda:0")
-            if torch.cuda.is_available() and not use_cpu
-            else "cpu"
-        )
+
+        # Get the appropriate device
+        self.device = get_device_torch(device)
+
         self.model.to(self.device)
         self.model.eval()
         self.model.load_state_dict(
@@ -68,7 +70,7 @@ class DarknetPredictor(AIPredictor):
         self.confidence_threshold = confidence_threshold
         self.iou_threshold = iou_threshold
 
-    def predict(self, image_matrix: np.array) -> SingleFrameDetections:
+    def predict(self, image_matrix: NDArray) -> SingleFrameDetections:
         with torch.no_grad():
             img = self._preprocess_input_image(image_matrix)
             raw_results = self.model(img, verbose=False)
@@ -104,7 +106,7 @@ class DarknetPredictor(AIPredictor):
                 for *xyxy, conf, cls in reversed(det):
                     xyxy = (
                         (yolo2xyxy(torch.tensor(xyxy).view(1, 4)) / gn)
-                        .view(-1)
+                        .view(-1)  # type: ignore
                         .tolist()
                     )
                     conf = truncate_float(conf.tolist(), precision=self.CONF_DIGITS)

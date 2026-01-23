@@ -12,7 +12,7 @@ class YoloRPredictor(DarknetPredictor):
         self,
         weights_path: Path,
         image_size: int,
-        use_cpu: bool = False,
+        device: str = "auto",
         config_name: str = "yolor_csp",
         swap_bgr: bool = True,
         confidence_threshold: float = CONFIDENCE_THRESHOLD,
@@ -21,7 +21,7 @@ class YoloRPredictor(DarknetPredictor):
         super().__init__(
             weights_path=weights_path,
             image_size=image_size,
-            use_cpu=use_cpu,
+            device=device,
             config_name=config_name,
             swap_bgr=swap_bgr,
             confidence_threshold=confidence_threshold,

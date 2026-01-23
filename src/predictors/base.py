@@ -1,6 +1,7 @@
 import numpy as np
 from abc import abstractmethod
 from typing import List, Optional, Tuple, TypedDict
+from numpy.typing import NDArray
 from pydantic import BaseModel, Field
 from structlog import get_logger
 
@@ -161,32 +162,59 @@ class SingleFrameDetections(BaseModel):
 
 class AIPredictor:
     @abstractmethod
-    def predict(self, image_matrix: np.array) -> SingleFrameDetections:
+    def predict(self, image_matrix: NDArray) -> SingleFrameDetections:
         """
         Predict without existing objects
+
+        Args:
+            image_matrix: Input image as numpy array
+
+        Returns:
+            SingleFrameDetections object containing the predictions
         """
         raise NotImplementedError(
             "This predictor does not support prediction without existing objects"
         )
 
     def predict_with_existing_objects(
-        self, image_matrix: np.array, detected_objects: Optional[List[float]] = None
+        self,
+        image_matrix: NDArray,
+        detected_objects: Optional[list[tuple[float, float, float, float]]] = None,
     ) -> SingleFrameDetections:
         """
         Predict with existing objects
-        """
 
+        Args:
+            image_matrix: Input image as numpy array
+            detected_objects: Optional list of existing object IDs
+
+        Returns:
+            SingleFrameDetections object containing the predictions
+        """
         # if predictor does not support prediction with existing objects,
         # we will use the default predict method
         return self.predict(image_matrix)
 
     @abstractmethod
     def compute_appearance_features(
-        self, image_matrix: np.array, detections: List[Bbox]
-    ) -> np.array:
+        self, image_matrix: NDArray, detections: List[Bbox]
+    ) -> NDArray:
         """
         Compute appearance features for a list of detections
+
+        Args:
+            image_matrix: Input image as numpy array
+            detections: List of bounding boxes to compute features for
+
+        Returns:
+            Numpy array of appearance features
         """
         raise NotImplementedError(
             "This predictor does not support appearance feature computation"
         )
+
+    def requires_existing_detections(self) -> bool:
+        """
+        Check if the predictor requires existing detections
+        """
+        return False

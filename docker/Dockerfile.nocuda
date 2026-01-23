@@ -1,32 +1,55 @@
-FROM python:3.10 as base
+FROM python:3.10-slim
 
 ARG DEBIAN_FRONTEND=noninteractive
 
 ENV PYTHONFAULTHANDLER=1 \
     PYTHONHASHSEED=random \
     PYTHONUNBUFFERED=1 \
-    TZ=Etc/UTC
+    VIRTUAL_ENV=/opt/venv \
+    PATH="/root/.local/bin:$PATH"
 
+# Install system dependencies
 RUN apt-get update && \
-    apt-get install \
+    apt-get install -y --no-install-recommends \
     build-essential \
+    python3-dev \
     ffmpeg libsm6 libxext6 \
-    -y --no-install-recommends
+    curl && \
+    rm -rf /var/lib/apt/lists/* /var/cache/apt/archives/*
 
-RUN mkdir /code && mkdir /model_cache
+# Install uv and create virtual environment
+RUN curl -LsSf https://astral.sh/uv/install.sh | sh && \
+    uv venv /opt/venv
 
-ADD requirements.txt /code
+ENV PATH="/opt/venv/bin:$PATH"
+
+# Create directories
+RUN mkdir /code
 WORKDIR /code
+COPY pyproject.toml .
 
-RUN python3 -m pip install --upgrade pip --no-cache-dir
-RUN python3 -m pip install \
-    -r requirements.txt \
-    --no-cache-dir
+# Install dependencies using uv
+RUN uv pip install -e "." \
+    --index-url https://pypi.org/simple \
+    --extra-index-url https://download.pytorch.org/whl/cpu \
+    --index-strategy unsafe-best-match && \
+    rm -rf /root/.cache/pip/* /root/.cache/uv/*
 
-RUN chown -R 1000:1000 /model_cache
+ENV PYTHONUNBUFFERED=1 \
+    VIRTUAL_ENV=/opt/venv \
+    PATH="/opt/venv/bin:$PATH" \
+    TRAPPERAI_LOG_LEVEL=info
 
-ADD . /code
+RUN mkdir /model_cache && \
+    chown -R 1000:1000 /model_cache
 
-ENV TRAPPERAI_LOG_LEVEL=info
+# Create matplotlib config directory with proper permissions
+RUN mkdir -p /.config/matplotlib && \
+    chown -R 1000:1000 /.config/matplotlib
+
+ENV MPLCONFIGDIR=/.config/matplotlib
+
+WORKDIR /code
+COPY . .
 
 CMD ["./bin/worker.sh"]

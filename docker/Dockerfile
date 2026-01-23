@@ -1,40 +1,55 @@
-# FROM nvidia/cuda:11.1.1-runtime-ubuntu20.04 as base
-FROM pytorch/pytorch:2.5.1-cuda12.4-cudnn9-runtime
+FROM nvidia/cuda:11.8.0-cudnn8-runtime-ubuntu22.04
 
 ARG DEBIAN_FRONTEND=noninteractive
 
 ENV PYTHONFAULTHANDLER=1 \
     PYTHONHASHSEED=random \
     PYTHONUNBUFFERED=1 \
-    TZ=Etc/UTC
+    VIRTUAL_ENV=/opt/venv \
+    PATH="/root/.local/bin:$PATH"
 
+# Install system dependencies
 RUN apt-get update && \
-    apt-get install \
+    apt-get install -y --no-install-recommends \
     build-essential \
-    python3 python3-pip python3-setuptools python3-distutils \
-    ffmpeg libsm6 libxext6 sudo \
-    -y --no-install-recommends
+    python3-dev python3-pip \
+    ffmpeg libsm6 libxext6 \
+    curl && \
+    rm -rf /var/lib/apt/lists/* /var/cache/apt/archives/*
 
-# RUN useradd -m docker && echo "docker:docker" | chpasswd && adduser docker sudo
-USER root
+# Install uv and create virtual environment
+RUN curl -LsSf https://astral.sh/uv/install.sh | sh && \
+    uv venv /opt/venv
 
-RUN mkdir /code && mkdir /model_cache
+ENV PATH="/opt/venv/bin:$PATH"
 
-ADD requirements.txt /code
+# Create directories
+RUN mkdir /code
 WORKDIR /code
+COPY pyproject.toml .
 
-RUN python3 -m pip install --upgrade pip --no-cache-dir
-RUN python3 -m pip install \
-    -r requirements.txt \
-    --no-cache-dir \
-    --extra-index-url https://download.pytorch.org/whl/cu118
+# Install dependencies using uv
+RUN uv pip install -e "." \
+    --index-url https://pypi.org/simple \
+    --extra-index-url https://download.pytorch.org/whl/cu118 \
+    --index-strategy unsafe-best-match && \
+    rm -rf /root/.cache/pip/* /root/.cache/uv/*
 
-RUN chown -R 1000:1000 /model_cache
+ENV PYTHONUNBUFFERED=1 \
+    VIRTUAL_ENV=/opt/venv \
+    PATH="/opt/venv/bin:$PATH" \
+    TRAPPERAI_LOG_LEVEL=info
 
-ADD . /code
+RUN mkdir /model_cache && \
+    chown -R 1000:1000 /model_cache
 
-ENV TRAPPERAI_LOG_LEVEL=info
+# Create matplotlib config directory with proper permissions
+RUN mkdir -p /.config/matplotlib && \
+    chown -R 1000:1000 /.config/matplotlib
 
-EXPOSE 8888
+ENV MPLCONFIGDIR=/.config/matplotlib
+
+WORKDIR /code
+COPY . .
 
 CMD ["./bin/worker.sh"]

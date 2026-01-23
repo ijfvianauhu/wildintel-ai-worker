@@ -1,5 +1,7 @@
+from pathlib import Path
 from predictors.base import AIPredictor, SingleFrameDetections
 from predictors.utils import (
+    get_device_torch,
     letterbox,
     non_max_suppression,
     scale_coords,
@@ -8,7 +10,7 @@ from predictors.utils import (
     yolo2xyxy,
 )
 
-
+from numpy.typing import NDArray
 import numpy as np
 import torch
 import yolov5
@@ -31,8 +33,8 @@ class MegaDetectorV5Predictor(AIPredictor):
 
     def __init__(
         self,
-        checkpoint_path: str,
-        use_cpu: bool = True,
+        checkpoint_path: Path,
+        device: str = "auto",
         probability_threshold: float = PROBABILITY_THRESHOLD,
         image_size: int = IMAGE_SIZE,
         stride: int = STRIDE,
@@ -45,17 +47,9 @@ class MegaDetectorV5Predictor(AIPredictor):
         self.stride = stride
         self.conf_digits = conf_digits
         self.coord_digits = coord_digits
+        self.swap_bgr = swap_bgr
 
-        self.device = (
-            torch.device("cuda:0")
-            if torch.cuda.is_available() and not use_cpu
-            else "cpu"
-        )
-        self.device = "cpu"
-        if torch.cuda.is_available():
-            self.device = torch.device("cuda:0")
-        elif torch.backends.mps.is_available():
-            self.device = torch.device("mps")
+        self.device = get_device_torch(device)
 
         self.model = yolov5.load(checkpoint_path)
         # self.model = checkpoint['model'].float().fuse().eval()  # FP32 model
@@ -66,7 +60,7 @@ class MegaDetectorV5Predictor(AIPredictor):
 
         self.swap_bgr = swap_bgr
 
-    def _preprocess_input_image(self, img_original):
+    def _preprocess_input_image(self, img_original: NDArray) -> torch.Tensor:
         # padded resize
         # JIT requires auto=False
         img = letterbox(
@@ -90,7 +84,7 @@ class MegaDetectorV5Predictor(AIPredictor):
 
         return img
 
-    def predict(self, image_matrix: np.array) -> SingleFrameDetections:
+    def predict(self, image_matrix: NDArray) -> SingleFrameDetections:
         bboxes = []
         scores = []
         classes = []
@@ -115,7 +109,7 @@ class MegaDetectorV5Predictor(AIPredictor):
             ).round()
 
             for *xyxy, conf, cls in reversed(det):
-                xyxy = (yolo2xyxy(torch.tensor(xyxy).view(1, 4)) / gn).view(-1).tolist()
+                xyxy = (yolo2xyxy(torch.tensor(xyxy).view(1, 4)) / gn).view(-1).tolist()  # type: ignore
                 conf = truncate_float(conf.tolist(), precision=self.conf_digits)
 
                 # MegaDetector output format's categories start at 1, but this model's start at 0
