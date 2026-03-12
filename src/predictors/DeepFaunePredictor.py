@@ -182,12 +182,39 @@ class DeepFauneClassificationPredictor(AIPredictor):
         num_classes: int,
         crop_size: int,
         device: str = "auto",
+        target_classes: Optional[List[int]] = None,
     ):
+        """Constructor of classifier predictor.
+
+        Args:
+            weights_path (str): Path of .pt save of model.
+            num_classes (int): Number of unique animal species classes.
+            crop_size (int): Size of the square crop to be fed to the model.
+            device (str): Device to run the model on (e.g., "cpu", "cuda:0", "auto").
+            target_classes (list[int], optional): List of class indices to consider. If None or empty, all classes will
+            be considered.
+        """
+
         self.device = get_device_torch(device)
         self.model = DeepFauneBackboneModel(
             num_classes=num_classes, device=self.device, image_size=crop_size
         )
         self.model.load_weights(weights_path)
+
+        if target_classes is None or len(target_classes) == 0:
+            self.target_classes = list(range(0,num_classes))
+        else:
+            logger.warning(
+                "[DeepFaune] Classifier expect to work with all classes, "
+                "but you set target_classes. This parameter will be ignored."
+            )
+            is_valid = len(target_classes) > 0 and min(target_classes) >= 0 and max(target_classes) < num_classes
+
+            if not is_valid:
+                logger.warning(
+                    "[DeepFaune] target_classes is not valid. It should be a list of integers between 0 and num_classes-1."
+                )
+            self.target_classes = target_classes
 
         # model_input_dim = self.model.base_model.patch_embed.img_size[0]
         model_input_dim = crop_size
@@ -252,6 +279,16 @@ class DeepFauneClassificationPredictor(AIPredictor):
 
                 batch_tensor = self.preprocess_image(cropped_image)
                 scores = self.predict_on_batch(batch_tensor)
+                filtered_scores =  0 * scores[0, :]
+                filtered_scores[self.target_classes] = scores[0, self.target_classes]
+
+                # Normalize scores to sum to 1
+                total = filtered_scores.sum()
+                if total > 0:
+                    scores[0] = filtered_scores / total
+                else:
+                    logger.warning("[DeepFaune] All scores are zero for this crop, can't normalize.")
+
                 species_max_confidence = np.argmax(scores[0, :])
 
                 bbox = Bbox.from_xyxy(new_trapper_bbox)

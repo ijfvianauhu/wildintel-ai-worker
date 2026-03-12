@@ -2,6 +2,7 @@
 name = "trapper-ai-worker"
 version = "0.1.0"
 description = "AI worker for the Trapper project"
+requires-python = ">=3.10,<3.11"
 dependencies = [
     "numpy",
     "opencv-python>=4.1.2",
