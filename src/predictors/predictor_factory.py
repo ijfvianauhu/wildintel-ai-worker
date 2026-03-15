@@ -73,6 +73,7 @@ class AIPredictorFactory:
                 model_file_path,
                 num_classes=model_config.get("num_classes", 30),
                 crop_size=model_config.get("crop_size", 182),
+                target_classes=model_config.get("target_classes"),
                 device=device,
             )
         elif predictor_class == "DeerAIClassificationPredictor":

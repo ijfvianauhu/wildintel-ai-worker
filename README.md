@@ -31,23 +31,75 @@
 
 TrapperAI Worker is responsible for initializing and executing AI models. It can utilize all GPU instances on the host via the NVIDIA CUDA driver or, if a GPU is not available, the CPU.
 
-By default, TrapperAI Worker supports:
+### Supported models
 
-- **MegaDetector v5a**, **MegaDetector v6** or **DeepFaune** for empty, human, vehicle or animal detection;
-- **Trapper AI Species Classifier** (CISIM v2, [TrapperAI v02.2024](https://huggingface.co/OSCF/TrapperAI-v02.2024)) developed by OSCF, which classifies 20 European mammal species;
-- **DeepFaune v1.2** with 30, **DeepFaune v1.3** with 34 European mammal species and **DeepFaune v1.4** with 38 European 
-mammal species
-- **DeerAI** (developed by MELES).
+#### Detection models
 
-DeepFaune detector v1.4 supports these detection variants via `model_config.deepfaune_variant`:
+- **MegaDetector V5 (`MegaDetectorV5Predictor`)**: detects `animal`, `person`, `vehicle`.
+  Supported `model_config` parameters:
+  - `probability_threshold` (float, default `0.1` in factory)
+  - `swap_bgr` (bool, default `false`)
 
-- `DF` (default)
-- `MDS`: Multi-Dimensional Scaling
-- `DFbsMDS` (backstop: MDS only if DF has no relevant detections)
-- `DFMDS` (ensemble merge of DF and MDS)
-- `MDR`
+- **MegaDetector V6 (`MegaDetectorV6Predictor`)**: YOLO-based detector variants (`YOLOv9c`, `YOLOv9e`, `YOLOv9e-1280`, `YOLOv10n`, `YOLOv10x`).
+  Supported `model_config` parameters:
+  - `image_size` (int, default `640`)
+  - `confidence_threshold` (float, default `0.1`)
+  - `iou_threshold` (float, default `0.7`)
+  - `agnostic_nms` (bool, default `true`)
+
+- **DeepFaune Detector (`DeepFauneDetectionPredictor`)**: detects `animal`, `person`, `vehicle` with DeepFaune/MegaDetector combinations.
+  Supported `model_config` parameters:
+  - `image_size` (int, default `960`)
+  - `deepfaune_variant` (string, default `DF`), supported values:
+    - `DF` (DeepFaune YOLO)
+    - `MDS` (Sorrel MegaDetector)
+    - `DFbsMDS` (backstop mode: run MDS only if DF has no relevant detections)
+    - `DFMDS` (ensemble mode: merge DF + MDS)
+    - `MDR` (Redwood MegaDetector)
+
+#### Classification models
+
+- **TrapperAI Species Classifier (`Yolov8Predictor`)**: species classification model ([TrapperAI v02.2024](https://huggingface.co/OSCF/TrapperAI-v02.2024), 18 classes in current config).
+  Supported `model_config` parameters:
+  - `image_size` (int, default `1024`)
+
+- **DeepFaune Classifier (`DeepFauneClassificationPredictor`)**: supports v1.2 (30 classes), v1.3 (34 classes), v1.4 (38 classes).
+  Supported `model_config` parameters:
+  - `crop_size` (int, default `182`)
+  - `num_classes` (int, default `30`)
+  - `target_classes` (list[int], optional, default `null`/all classes)
+
+- **DeerAI (`DeerAIClassificationPredictor`)**: ONNX-based species classifier (available when configured).
+  Supported `model_config` parameters:
+  - `crop_size` (int, default `256`)
+  - `num_classes` (int, default `22`)
+
+The source of truth for enabled model entries is `prediction_models_config.json`, while supported predictor arguments come from `src/predictors/predictor_factory.py` and predictor constructors under `src/predictors/`.
 
 TrapperAI Worker can be easily extended to support any PyTorch-based AI models for wildlife conservation, such as **DeepFaune**.
+
+## ➕ Adding a new model
+
+To add a new model to TrapperAI Worker:
+
+1. **Create a predictor class** in `src/predictors/` that inherits from `AIPredictor` (see `src/predictors/base.py`).
+2. **Implement the predictor contract**:
+   - `predict(image_matrix)` (required)
+   - `compute_appearance_features(image_matrix, detections)` (required by the base contract; if not supported, keep explicit `NotImplementedError` behavior)
+   - `predict_with_existing_objects(...)` and `requires_existing_detections()` if your model is a classifier that needs detector bboxes.
+3. **Register the predictor in the factory** in `src/predictors/predictor_factory.py`:
+   - import your class,
+   - add it to `predictor_classes`,
+   - add a branch in `AIPredictorFactory.create_predictor(...)` to instantiate it from `model_config`.
+4. **Add a model entry to** `prediction_models_config.json` with at least:
+   - `code`, `name`, `predictor_class`, `model_url`, `is_active`, and `model_config`.
+5. **Test the new model** with `src/test_all_models.py` (script name is `test_all_models.py`).
+
+Example run with `uv`:
+
+```bash
+uv run python src/test_all_models.py --help
+```
 
 ## 📥 Installation
 
