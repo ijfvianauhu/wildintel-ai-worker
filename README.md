@@ -35,8 +35,17 @@ By default, TrapperAI Worker supports:
 
 - **MegaDetector v5a**, **MegaDetector v6** or **DeepFaune** for empty, human, vehicle or animal detection;
 - **Trapper AI Species Classifier** (CISIM v2, [TrapperAI v02.2024](https://huggingface.co/OSCF/TrapperAI-v02.2024)) developed by OSCF, which classifies 20 European mammal species;
-- **DeepFaune v1.2** with 30 and **DeepFaune v1.3** with 34 European mammal species;
+- **DeepFaune v1.2** with 30, **DeepFaune v1.3** with 34 European mammal species and **DeepFaune v1.4** with 38 European 
+mammal species
 - **DeerAI** (developed by MELES).
+
+DeepFaune detector v1.4 supports these detection variants via `model_config.deepfaune_variant`:
+
+- `DF` (default)
+- `MDS`: Multi-Dimensional Scaling
+- `DFbsMDS` (backstop: MDS only if DF has no relevant detections)
+- `DFMDS` (ensemble merge of DF and MDS)
+- `MDR`
 
 TrapperAI Worker can be easily extended to support any PyTorch-based AI models for wildlife conservation, such as **DeepFaune**.
 

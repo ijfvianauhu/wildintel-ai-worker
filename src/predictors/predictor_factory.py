@@ -9,6 +9,7 @@ from .Yolov8Predictor import (
 from .DeepFaunePredictor import (
     DeepFauneDetectionPredictor,
     DeepFauneClassificationPredictor,
+    DFYOLO_NAME,
 )
 from .DeerAIPredictor import DeerAIClassificationPredictor
 
@@ -55,12 +56,17 @@ class AIPredictorFactory:
                 ),
             )
         elif predictor_class == "DeepFauneDetectionPredictor":
+            deepfaune_variant = model_config.get(
+                "deepfaune_variant", model_config.get("name", DFYOLO_NAME)
+            )
             return DeepFauneDetectionPredictor(
                 model_file_path,
                 device=device,
                 # 640px was mentioned in the DeepFaune paper
                 # image_size=model_config.get("image_size", 640),
                 image_size=model_config.get("image_size", 960),
+                name=deepfaune_variant,
+
             )
         elif predictor_class == "DeepFauneClassificationPredictor":
             return DeepFauneClassificationPredictor(
