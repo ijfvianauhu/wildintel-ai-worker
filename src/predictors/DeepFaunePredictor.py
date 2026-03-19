@@ -200,7 +200,7 @@ class MDRedwood:
       self.device = device if device else "cuda" if torch.cuda.is_available() else "cpu"
       self.imgsz = imgsz
       self.thres = thres
-      checkpoint = torch.load(MDRYOLO_WEIGHTS, map_location=device, weights_only=False)
+      checkpoint = torch.load(weight, map_location=device, weights_only=False)
       self.model = checkpoint["model"].float().fuse().eval().to(self.device)
       for m in self.model.modules():
           if isinstance(m, torch.nn.Upsample):
