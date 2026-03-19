@@ -189,8 +189,9 @@ class YOLOEnsemble:
         # NMS per category
         keep = list(
             batched_nms(torch.Tensor(boxes), torch.Tensor(scores), torch.Tensor(classes), iou_threshold=0.7).numpy())
-        resultsA[0].update(np.concatenate((boxes, np.expand_dims(scores, 1), np.expand_dims(classes, 1)), axis=1)[
-                               keep])  # update is replace
+        # Keep tensor type so downstream code can safely call .cpu().numpy().
+        merged = np.concatenate((boxes, np.expand_dims(scores, 1), np.expand_dims(classes, 1)), axis=1)[keep]
+        resultsA[0].update(torch.as_tensor(merged, dtype=torch.float32))  # update is replace
         return resultsA
 
 class MDRedwood:
@@ -399,7 +400,8 @@ class DeepFauneDetectionPredictor(AIPredictor):
             agnostic_nms=self.AGNOSTIC_NMS,
             verbose=False,
         ):
-            predictions = result.boxes.data.cpu().numpy()
+            boxes_data = result.boxes.data
+            predictions = boxes_data if isinstance(boxes_data, np.ndarray) else boxes_data.cpu().numpy()
             boxes = predictions[:, :4].copy()
 
             boxes[:, 0] = predictions[:, 1] / image_matrix.shape[0]
